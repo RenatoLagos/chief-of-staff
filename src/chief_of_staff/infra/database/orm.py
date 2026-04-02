@@ -6,6 +6,7 @@ from datetime import datetime
 from pgvector.sqlalchemy import Vector
 from decimal import Decimal
 
+import sqlalchemy as sa
 from sqlalchemy import Boolean, ForeignKey, Integer, Numeric, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -86,6 +87,7 @@ class TaskRow(Base):
     priority: Mapped[str] = mapped_column(String(20), nullable=False, default="normal")
     is_reminder: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     completed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True))
+    domain: Mapped[str] = mapped_column(String(30), nullable=False, default="personal")
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
@@ -131,3 +133,48 @@ class ProjectRow(Base):
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
     )
+
+
+class HabitRow(Base):
+    __tablename__ = "habits"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    frequency: Mapped[str] = mapped_column(String(20), nullable=False, default="daily")
+    days_of_week: Mapped[dict | None] = mapped_column(JSONB)
+    preferred_time: Mapped[str | None] = mapped_column(String(5))
+    duration_minutes: Mapped[int | None] = mapped_column(Integer)
+    category: Mapped[str] = mapped_column(String(30), nullable=False, default="personal")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class DailyPlanRow(Base):
+    __tablename__ = "daily_plans"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    plan_date: Mapped[datetime] = mapped_column(sa.Date, nullable=False, unique=True)
+    generated_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
+    )
+    model_used: Mapped[str | None] = mapped_column(String(50))
+    completion_rate: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+
+
+class DailyPlanItemRow(Base):
+    __tablename__ = "daily_plan_items"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    plan_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("daily_plans.id"), nullable=False)
+    task_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("tasks.id"))
+    habit_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("habits.id"))
+    title: Mapped[str] = mapped_column(String(500), nullable=False)
+    time_start: Mapped[str | None] = mapped_column(String(5))
+    time_end: Mapped[str | None] = mapped_column(String(5))
+    domain: Mapped[str] = mapped_column(String(30), nullable=False, default="personal")
+    priority: Mapped[str] = mapped_column(String(20), nullable=False, default="normal")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
+    completed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True))
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

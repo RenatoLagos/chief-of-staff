@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#1a1a2e">
+    <title>Daily Planner — Chief of Staff</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        :root {
+            --bg: #0f0f1a; --surface: #1a1a2e; --surface2: #252540; --surface3: #2f2f50;
+            --accent: #6c63ff; --text: #e8e8f0; --text-dim: #8888aa;
+            --success: #4ade80; --danger: #ef4444; --warning: #fbbf24;
+            --radius: 12px;
+        }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); min-height: 100dvh; }
+
+        nav { position: sticky; top: 0; z-index: 10; background: var(--surface); border-bottom: 1px solid var(--surface2); padding: 12px 16px; display: flex; align-items: center; gap: 12px; }
+        nav h1 { font-size: 18px; }
+        nav .links { margin-left: auto; display: flex; gap: 12px; }
+        nav a { color: var(--accent); text-decoration: none; font-size: 13px; }
+
+        .toolbar { padding: 12px 16px; display: flex; gap: 8px; flex-wrap: wrap; }
+        .tool-btn { background: var(--surface2); border: 1px solid var(--surface3); border-radius: var(--radius); padding: 10px 16px; color: var(--text); font-size: 13px; cursor: pointer; transition: all 0.2s; }
+        .tool-btn:active { transform: scale(0.97); }
+        .tool-btn.primary { background: var(--accent); border-color: var(--accent); color: white; }
+        .tool-btn.primary:disabled { opacity: 0.5; }
+
+        .summary { padding: 8px 16px; font-size: 14px; color: var(--text-dim); font-style: italic; }
+
+        .domain-stats { display: flex; gap: 6px; padding: 8px 16px; overflow-x: auto; scrollbar-width: none; }
+        .domain-stats::-webkit-scrollbar { display: none; }
+        .domain-chip { font-size: 11px; padding: 4px 10px; border-radius: 12px; background: var(--surface2); color: var(--text-dim); white-space: nowrap; }
+
+        .plan-items { padding: 8px 16px 100px; display: flex; flex-direction: column; gap: 6px; }
+        .plan-item { background: var(--surface); border-radius: var(--radius); padding: 12px 14px; display: flex; align-items: center; gap: 10px; border-left: 3px solid var(--surface3); animation: fadeIn 0.2s ease; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+        .plan-item[data-domain="main_project"] { border-left-color: var(--accent); }
+        .plan-item[data-domain="secondary_project"] { border-left-color: #a78bfa; }
+        .plan-item[data-domain="personal"] { border-left-color: var(--warning); }
+        .plan-item[data-domain="health"] { border-left-color: var(--success); }
+        .plan-item[data-domain="learning"] { border-left-color: #38bdf8; }
+
+        .plan-item.done { opacity: 0.4; }
+        .plan-item.done .item-title { text-decoration: line-through; }
+        .plan-item.skipped { opacity: 0.3; }
+
+        .check-btn { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--surface3); background: transparent; cursor: pointer; flex-shrink: 0; display: flex; align-items: center; justify-content: center; color: var(--text-dim); font-size: 14px; }
+        .plan-item.done .check-btn { border-color: var(--success); background: var(--success); color: var(--bg); }
+
+        .item-body { flex: 1; min-width: 0; }
+        .item-title { font-size: 14px; font-weight: 500; }
+        .item-meta { font-size: 11px; color: var(--text-dim); margin-top: 2px; display: flex; gap: 8px; }
+        .item-time { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+
+        .skip-btn { background: none; border: none; color: var(--text-dim); font-size: 11px; cursor: pointer; padding: 4px 8px; }
+        .skip-btn:hover { color: var(--danger); }
+
+        .empty { text-align: center; color: var(--text-dim); padding: 60px 16px; }
+        .empty .big { font-size: 48px; margin-bottom: 12px; }
+        .loading { text-align: center; color: var(--text-dim); padding: 40px; font-style: italic; }
+
+        /* Habits section */
+        .section-title { font-size: 13px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.5px; padding: 16px 16px 8px; }
+        .habit-list { padding: 0 16px 16px; display: flex; flex-direction: column; gap: 6px; }
+        .habit-item { background: var(--surface); border-radius: var(--radius); padding: 10px 14px; display: flex; align-items: center; gap: 10px; font-size: 14px; }
+        .habit-item .time { font-size: 12px; color: var(--text-dim); margin-left: auto; }
+        .habit-item .del { background: none; border: none; color: var(--text-dim); cursor: pointer; font-size: 12px; }
+        .habit-item .del:hover { color: var(--danger); }
+
+        .add-habit { display: flex; gap: 8px; padding: 0 16px 16px; }
+        .add-habit input { flex: 1; background: var(--surface2); border: none; border-radius: 8px; padding: 8px 12px; color: var(--text); font-size: 14px; outline: none; }
+        .add-habit input::placeholder { color: var(--text-dim); }
+
+        /* Modal */
+        .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 100; align-items: flex-end; justify-content: center; }
+        .modal-overlay.active { display: flex; }
+        .modal { background: var(--surface); border-radius: var(--radius) var(--radius) 0 0; padding: 20px; width: 100%; max-width: 600px; max-height: 80dvh; overflow-y: auto; }
+        .modal h2 { font-size: 18px; margin-bottom: 12px; }
+        .modal .close-btn { background: var(--surface2); border: none; border-radius: 8px; padding: 10px; color: var(--text); width: 100%; margin-top: 16px; font-size: 14px; cursor: pointer; }
+        .backlog-item { padding: 8px 0; border-bottom: 1px solid var(--surface2); font-size: 14px; }
+        .backlog-item .reason { font-size: 12px; color: var(--text-dim); }
+    </style>
+</head>
+<body>
+    <nav>
+        <h1>Daily Planner</h1>
+        <div class="links">
+            <a href="/">Chat</a>
+            <a href="/dashboard.html">Dashboard</a>
+        </div>
+    </nav>
+
+    <div class="toolbar">
+        <button class="tool-btn primary" id="generateBtn" onclick="generatePlan()">Generate Today's Plan</button>
+        <button class="tool-btn" id="backlogBtn" onclick="showBacklog()" style="display:none">Backlog</button>
+    </div>
+
+    <div class="summary" id="summary" style="display:none"></div>
+    <div class="domain-stats" id="domainStats"></div>
+
+    <div class="plan-items" id="planItems">
+        <div class="empty">
+            <div class="big">📋</div>
+            <div>No plan for today yet.<br>Hit "Generate" to let AI plan your day.</div>
+        </div>
+    </div>
+
+    <div class="section-title">Habits</div>
+    <div class="habit-list" id="habitList"></div>
+    <div class="add-habit">
+        <input type="text" id="habitInput" placeholder="Add habit (e.g. Meditate 15min)">
+        <button class="tool-btn" onclick="addHabit()">Add</button>
+    </div>
+
+    <div class="modal-overlay" id="modal">
+        <div class="modal">
+            <h2 id="modalTitle">Backlog</h2>
+            <div id="modalContent"></div>
+            <button class="close-btn" onclick="closeModal()">Close</button>
+        </div>
+    </div>
+
+    <script>
+        let backlogData = [];
+
+        // --- Plan ---
+        async function loadPlan() {
+            const res = await fetch('/api/planner/today');
+            if (!res.ok || res.status === 204) {
+                return;
+            }
+            const data = await res.json();
+            if (!data || !data.items || data.items.length === 0) return;
+
+            renderPlan(data.items);
+            document.getElementById('backlogBtn').style.display = '';
+        }
+
+        function renderPlan(items) {
+            const el = document.getElementById('planItems');
+            el.innerHTML = items.map(i => {
+                const time = i.time_start ? `<span class="item-time">${i.time_start}–${i.time_end || '?'}</span>` : '';
+                const statusClass = i.status === 'done' ? 'done' : i.status === 'skipped' ? 'skipped' : '';
+                const checkMark = i.status === 'done' ? '✓' : '';
+                return `
+                    <div class="plan-item ${statusClass}" data-domain="${i.domain}" data-id="${i.id}">
+                        <button class="check-btn" onclick="toggleItem('${i.id}', '${i.status}')">${checkMark}</button>
+                        <div class="item-body">
+                            <div class="item-title">${escHtml(i.title)}</div>
+                            <div class="item-meta">
+                                ${time}
+                                <span>${i.domain}</span>
+                                ${i.priority !== 'normal' ? `<span style="color:${i.priority === 'urgent' ? 'var(--danger)' : 'var(--warning)'}">${i.priority}</span>` : ''}
+                            </div>
+                        </div>
+                        ${i.status === 'pending' ? `<button class="skip-btn" onclick="skipItem('${i.id}')">skip</button>` : ''}
+                    </div>
+                `;
+            }).join('');
+
+            // Domain stats
+            const domains = {};
+            items.forEach(i => { domains[i.domain] = (domains[i.domain] || 0) + 1; });
+            const statsEl = document.getElementById('domainStats');
+            statsEl.innerHTML = Object.entries(domains).map(([d, c]) =>
+                `<span class="domain-chip">${d}: ${c}</span>`
+            ).join('');
+        }
+
+        async function generatePlan() {
+            const btn = document.getElementById('generateBtn');
+            btn.disabled = true;
+            btn.textContent = 'Generating...';
+
+            document.getElementById('planItems').innerHTML = '<div class="loading">AI is planning your day...</div>';
+
+            try {
+                const res = await fetch('/api/planner/generate', { method: 'POST' });
+                const data = await res.json();
+
+                if (data.summary) {
+                    const sumEl = document.getElementById('summary');
+                    sumEl.textContent = data.summary;
+                    sumEl.style.display = '';
+                }
+                backlogData = data.backlog || [];
+                if (backlogData.length > 0) {
+                    document.getElementById('backlogBtn').style.display = '';
+                }
+
+                await loadPlan();
+            } catch (e) {
+                document.getElementById('planItems').innerHTML = '<div class="empty">Failed to generate plan. Try again.</div>';
+            }
+
+            btn.disabled = false;
+            btn.textContent = 'Regenerate Plan';
+        }
+
+        async function toggleItem(id, currentStatus) {
+            if (currentStatus === 'done') return;
+            await fetch(`/api/planner/items/${id}/done`, { method: 'PATCH' });
+            await loadPlan();
+        }
+
+        async function skipItem(id) {
+            await fetch(`/api/planner/items/${id}/skip`, { method: 'PATCH' });
+            await loadPlan();
+        }
+
+        function showBacklog() {
+            const modal = document.getElementById('modal');
+            document.getElementById('modalTitle').textContent = 'Backlog (Deprioritized)';
+            document.getElementById('modalContent').innerHTML = backlogData.length === 0
+                ? '<div style="color:var(--text-dim)">Nothing in backlog.</div>'
+                : backlogData.map(b => `<div class="backlog-item"><div>${escHtml(b.title)}</div><div class="reason">${escHtml(b.reason || '')}</div></div>`).join('');
+            modal.classList.add('active');
+        }
+
+        function closeModal() { document.getElementById('modal').classList.remove('active'); }
+        document.getElementById('modal').addEventListener('click', e => { if (e.target === e.currentTarget) closeModal(); });
+
+        // --- Habits ---
+        async function loadHabits() {
+            const res = await fetch('/api/planner/habits');
+            const habits = await res.json();
+            const el = document.getElementById('habitList');
+            if (habits.length === 0) {
+                el.innerHTML = '<div style="color:var(--text-dim);font-size:13px;padding:4px 0">No habits yet. Add your daily routines above.</div>';
+                return;
+            }
+            el.innerHTML = habits.map(h => {
+                const time = h.preferred_time || '';
+                const dur = h.duration_minutes ? `${h.duration_minutes}min` : '';
+                const meta = [time, dur, h.category].filter(Boolean).join(' · ');
+                return `<div class="habit-item">
+                    <span>${escHtml(h.title)}</span>
+                    <span class="time">${meta}</span>
+                    <button class="del" onclick="deleteHabit('${h.id}')">✕</button>
+                </div>`;
+            }).join('');
+        }
+
+        async function addHabit() {
+            const input = document.getElementById('habitInput');
+            const title = input.value.trim();
+            if (!title) return;
+
+            await fetch('/api/planner/habits', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ title }),
+            });
+            input.value = '';
+            await loadHabits();
+        }
+
+        document.getElementById('habitInput').addEventListener('keydown', e => {
+            if (e.key === 'Enter') addHabit();
+        });
+
+        async function deleteHabit(id) {
+            await fetch(`/api/planner/habits/${id}`, { method: 'DELETE' });
+            await loadHabits();
+        }
+
+        function escHtml(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+        // --- Init ---
+        loadPlan();
+        loadHabits();
+    </script>
+</body>
+</html>
