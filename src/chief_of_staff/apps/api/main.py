@@ -18,6 +18,7 @@ from chief_of_staff.infra.database.engine import build_engine, build_session_fac
 from chief_of_staff.infra.llm.anthropic import AnthropicClassifier, AnthropicLLM
 from chief_of_staff.infra.llm.fallback import FallbackLLM
 from chief_of_staff.infra.llm.openai_chat import OpenAIClassifier, OpenAILLM
+from chief_of_staff.infra.llm.openai_embeddings import OpenAIEmbeddings
 from chief_of_staff.infra.storage.filesystem import LocalAudioStore
 from chief_of_staff.settings import Settings
 
@@ -50,21 +51,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             voice=settings.tts_voice,
         )
 
-        # LLM services — Anthropic primary, OpenAI fallback
+        # LLM services — OpenAI primary, Anthropic fallback
         anthropic_key = settings.anthropic_api_key.get_secret_value()
         openai_key = settings.openai_api_key.get_secret_value()
 
         classifier_llm = FallbackLLM(
-            primary=AnthropicClassifier(api_key=anthropic_key),
-            fallback=OpenAIClassifier(api_key=openai_key),
+            primary=OpenAIClassifier(api_key=openai_key),
+            fallback=AnthropicClassifier(api_key=anthropic_key),
         )
         orchestrator_llm = FallbackLLM(
-            primary=AnthropicLLM(api_key=anthropic_key),
-            fallback=OpenAILLM(api_key=openai_key),
+            primary=OpenAILLM(api_key=openai_key),
+            fallback=AnthropicLLM(api_key=anthropic_key),
         )
 
         app.state.classifier = ClassifierService(classifier_llm)
         app.state.orchestrator = OrchestratorService(orchestrator_llm)
+        app.state.embeddings = OpenAIEmbeddings(api_key=openai_key)
 
         logger.info("app_started", api_port=settings.api_port)
         yield

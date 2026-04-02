@@ -6,6 +6,7 @@ import structlog
 
 from chief_of_staff.domain.models.intent import Action, Intent
 from chief_of_staff.domain.ports.llm import LLMResponse
+from chief_of_staff.domain.ports.memory import MemoryMatch
 
 logger = structlog.get_logger()
 
@@ -29,8 +30,10 @@ BEHAVIOR BY ACTION TYPE:
 - If it's uncategorized, say you saved it and might ask for clarification later
 
 **When action is "query":**
-- For now, acknowledge the question and say you're still building your memory
-- Later this will search actual stored data
+- You will receive MEMORY CONTEXT with relevant past notes
+- Use that context to answer the user's question
+- If no relevant memories are found, say so honestly
+- Reference specific saved items when answering (e.g., "You mentioned on March 5th that...")
 
 **When action is "chat":**
 - Respond naturally and helpfully
@@ -55,8 +58,13 @@ class OrchestratorService:
     def __init__(self, llm: object) -> None:
         self._llm = llm
 
-    async def respond(self, user_text: str, intent: Intent) -> OrchestratorResponse:
-        context = self._build_context(user_text, intent)
+    async def respond(
+        self,
+        user_text: str,
+        intent: Intent,
+        memory_context: list[MemoryMatch] | None = None,
+    ) -> OrchestratorResponse:
+        context = self._build_context(user_text, intent, memory_context)
 
         response: LLMResponse = await self._llm.generate(
             prompt=context,
@@ -83,12 +91,23 @@ class OrchestratorService:
         )
 
     @staticmethod
-    def _build_context(user_text: str, intent: Intent) -> str:
-        return (
-            f"[System context — not visible to user]\n"
-            f"Action: {intent.action.value}\n"
-            f"Category: {intent.category.value}\n"
-            f"Confidence: {intent.confidence:.2f}\n"
-            f"---\n"
-            f"User message: {user_text}"
-        )
+    def _build_context(
+        user_text: str, intent: Intent, memory_context: list[MemoryMatch] | None = None
+    ) -> str:
+        parts = [
+            f"[System context — not visible to user]",
+            f"Action: {intent.action.value}",
+            f"Category: {intent.category.value}",
+            f"Confidence: {intent.confidence:.2f}",
+        ]
+
+        if memory_context:
+            parts.append("\n[Relevant memories from user's past notes]")
+            for i, m in enumerate(memory_context, 1):
+                parts.append(
+                    f"{i}. [{m.note_type}] {m.title} (saved {m.created_at[:10]}, "
+                    f"relevance: {m.similarity:.0%})\n   {m.body[:200]}"
+                )
+
+        parts.append(f"---\nUser message: {user_text}")
+        return "\n".join(parts)

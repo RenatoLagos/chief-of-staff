@@ -12,10 +12,12 @@ from chief_of_staff.domain.models.intent import Action
 from chief_of_staff.domain.models.message import Channel
 from chief_of_staff.domain.services.classifier import ClassifierService
 from chief_of_staff.domain.services.ingest import IngestService
+from chief_of_staff.domain.services.memory import MemoryService
 from chief_of_staff.domain.services.orchestrator import OrchestratorService
 from chief_of_staff.infra.audio.openai_tts import OpenAITextToSpeech
 from chief_of_staff.infra.audio.whisper import WhisperTranscriber
 from chief_of_staff.infra.database.repositories.unit_of_work import SQLAlchemyUnitOfWork
+from chief_of_staff.infra.llm.openai_embeddings import OpenAIEmbeddings
 from chief_of_staff.infra.storage.filesystem import LocalAudioStore
 
 logger = structlog.get_logger()
@@ -34,6 +36,7 @@ async def chat_ws(websocket: WebSocket) -> None:
     tts: OpenAITextToSpeech = app.state.tts
     classifier: ClassifierService = app.state.classifier
     orchestrator: OrchestratorService = app.state.orchestrator
+    embeddings: OpenAIEmbeddings = app.state.embeddings
 
     logger.info("ws_connected", client=websocket.client)
 
@@ -46,6 +49,7 @@ async def chat_ws(websocket: WebSocket) -> None:
             # --- Extract user text ---
             user_text: str | None = None
             event_id_hex: str = ""
+            event = None
 
             if msg_type == "text":
                 user_text = data.get("text", "").strip()
@@ -94,7 +98,6 @@ async def chat_ws(websocket: WebSocket) -> None:
                         result = await transcriber.transcribe(audio_path)
                         user_text = result.text
 
-                        # Save transcript to DB
                         uow2 = SQLAlchemyUnitOfWork(session_factory)
                         async with uow2:
                             await uow2.messages.update_transcript(
@@ -102,7 +105,6 @@ async def chat_ws(websocket: WebSocket) -> None:
                             )
                             await uow2.commit()
 
-                        # Show transcription to user
                         await _send_status(websocket, f'"{user_text}"')
 
                     except Exception:
@@ -121,23 +123,37 @@ async def chat_ws(websocket: WebSocket) -> None:
                     )
                     continue
 
-            # --- Classify + Respond ---
-            if user_text:
+            # --- Classify + Act + Respond ---
+            if user_text and event:
                 await _send_status(websocket, "Thinking...")
 
                 intent = await classifier.classify(user_text)
+                memory_context = None
 
-                # Store the classification in DB
                 if intent.action == Action.STORE:
+                    # Save as note + embedding
+                    memory_uow = SQLAlchemyUnitOfWork(session_factory)
+                    mem_svc = MemoryService(uow=memory_uow, embeddings=embeddings)
+                    await mem_svc.store(
+                        text=user_text,
+                        intent=intent,
+                        source_message_id=event.id,
+                    )
+
+                    # Mark event as processed
                     uow3 = SQLAlchemyUnitOfWork(session_factory)
                     async with uow3:
-                        await uow3.events.update_status(
-                            event.id, EventStatus.PROCESSED
-                        )
+                        await uow3.events.update_status(event.id, EventStatus.PROCESSED)
                         await uow3.commit()
 
-                # Get Jarvis response
-                result = await orchestrator.respond(user_text, intent)
+                elif intent.action == Action.QUERY:
+                    # Search memory for relevant context
+                    memory_uow = SQLAlchemyUnitOfWork(session_factory)
+                    mem_svc = MemoryService(uow=memory_uow, embeddings=embeddings)
+                    memory_context = await mem_svc.search(user_text, limit=5)
+
+                # Get Jarvis response (with memory context for queries)
+                result = await orchestrator.respond(user_text, intent, memory_context)
                 await _send_reply(websocket, tts, result.text, event_id_hex)
 
     except WebSocketDisconnect:
