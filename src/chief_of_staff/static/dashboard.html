@@ -258,6 +258,8 @@
     </div>
 
     <div class="actions">
+        <button class="action-btn" onclick="loadTasks()">Open Tasks</button>
+        <button class="action-btn" onclick="loadExpenseSummary()">Expenses</button>
         <button class="action-btn review" onclick="loadReview('daily')">Daily Review</button>
         <button class="action-btn review" onclick="loadReview('weekly')">Weekly Review</button>
     </div>
@@ -385,6 +387,81 @@
         document.getElementById('modal').addEventListener('click', (e) => {
             if (e.target === e.currentTarget) closeModal();
         });
+
+        // --- Tasks ---
+        async function loadTasks() {
+            const modal = document.getElementById('modal');
+            const title = document.getElementById('modalTitle');
+            const content = document.getElementById('modalContent');
+
+            title.textContent = 'Open Tasks';
+            content.textContent = 'Loading tasks...';
+            modal.classList.add('active');
+
+            const res = await fetch('/api/tasks?status=pending');
+            const tasks = await res.json();
+
+            if (tasks.length === 0) {
+                content.textContent = 'No open tasks. Nice work!';
+                return;
+            }
+
+            let html = '';
+            for (const t of tasks) {
+                const due = t.due_at ? new Date(t.due_at).toLocaleDateString('en', {month:'short', day:'numeric'}) : 'No date';
+                const overdue = t.due_at && new Date(t.due_at) < new Date() ? ' style="color:var(--danger)"' : '';
+                const icon = t.is_reminder ? '🔔' : '☐';
+                html += `<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--surface2)">
+                    <button onclick="completeTask('${t.id}', this)" style="background:var(--surface2);border:none;border-radius:6px;padding:4px 10px;color:var(--text);cursor:pointer">${icon}</button>
+                    <span style="flex:1">${escHtml(t.title)}</span>
+                    <span${overdue} style="font-size:12px;color:var(--text-dim)">${due}</span>
+                    <span style="font-size:11px;padding:2px 6px;border-radius:8px;background:var(--surface2);color:var(--text-dim)">${t.priority}</span>
+                </div>`;
+            }
+            content.innerHTML = html;
+        }
+
+        async function completeTask(id, btn) {
+            await fetch(`/api/tasks/${id}/complete`, { method: 'PATCH' });
+            btn.parentElement.style.opacity = '0.3';
+            btn.parentElement.style.textDecoration = 'line-through';
+        }
+
+        // --- Expenses ---
+        async function loadExpenseSummary() {
+            const modal = document.getElementById('modal');
+            const title = document.getElementById('modalTitle');
+            const content = document.getElementById('modalContent');
+
+            title.textContent = 'Expense Summary';
+            content.textContent = 'Loading...';
+            modal.classList.add('active');
+
+            const res = await fetch('/api/expenses/summary');
+            const data = await res.json();
+
+            if (data.count === 0) {
+                content.textContent = 'No expenses tracked yet.';
+                return;
+            }
+
+            let html = `<div style="font-size:32px;font-weight:700;color:var(--accent);margin-bottom:16px">$${data.total.toFixed(2)}</div>`;
+            html += `<div style="font-size:13px;color:var(--text-dim);margin-bottom:12px">${data.count} expenses</div>`;
+
+            const sorted = Object.entries(data.by_category).sort((a, b) => b[1] - a[1]);
+            for (const [cat, amount] of sorted) {
+                const pct = ((amount / data.total) * 100).toFixed(0);
+                html += `<div style="display:flex;align-items:center;gap:8px;padding:6px 0">
+                    <span style="flex:1">${cat}</span>
+                    <span style="font-weight:600">$${amount.toFixed(2)}</span>
+                    <span style="font-size:12px;color:var(--text-dim);width:40px;text-align:right">${pct}%</span>
+                </div>
+                <div style="height:4px;background:var(--surface2);border-radius:2px;margin-bottom:8px">
+                    <div style="height:4px;background:var(--accent);border-radius:2px;width:${pct}%"></div>
+                </div>`;
+            }
+            content.innerHTML = html;
+        }
 
         // --- Init ---
         loadStats();

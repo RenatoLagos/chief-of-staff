@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
+from typing import Any
 
 
 class Action(StrEnum):
@@ -28,3 +29,4 @@ class Intent:
     category: Category
     confidence: float
     reasoning: str
+    extracted: dict[str, Any] = field(default_factory=dict)

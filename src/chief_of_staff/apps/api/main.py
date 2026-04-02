@@ -10,8 +10,10 @@ from fastapi.staticfiles import StaticFiles
 
 from chief_of_staff.apps.api.routes.chat import router as chat_router
 from chief_of_staff.apps.api.routes.health import router as health_router
+from chief_of_staff.apps.api.routes.expenses import router as expenses_router
 from chief_of_staff.apps.api.routes.notes import router as notes_router
 from chief_of_staff.apps.api.routes.reviews import router as reviews_router
+from chief_of_staff.apps.api.routes.tasks import router as tasks_router
 from chief_of_staff.domain.services.classifier import ClassifierService
 from chief_of_staff.domain.services.orchestrator import OrchestratorService
 from chief_of_staff.infra.audio.openai_tts import OpenAITextToSpeech
@@ -83,6 +85,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(health_router)
     app.include_router(chat_router)
     app.include_router(notes_router)
+    app.include_router(tasks_router)
+    app.include_router(expenses_router)
     app.include_router(reviews_router)
     app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True), name="static")
     return app

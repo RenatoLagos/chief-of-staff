@@ -14,6 +14,7 @@ from chief_of_staff.domain.services.classifier import ClassifierService
 from chief_of_staff.domain.services.ingest import IngestService
 from chief_of_staff.domain.services.memory import MemoryService
 from chief_of_staff.domain.services.orchestrator import OrchestratorService
+from chief_of_staff.domain.services.specialist import SpecialistService
 from chief_of_staff.infra.audio.openai_tts import OpenAITextToSpeech
 from chief_of_staff.infra.audio.whisper import WhisperTranscriber
 from chief_of_staff.infra.database.repositories.unit_of_work import SQLAlchemyUnitOfWork
@@ -134,11 +135,16 @@ async def chat_ws(websocket: WebSocket) -> None:
                     # Save as note + embedding
                     memory_uow = SQLAlchemyUnitOfWork(session_factory)
                     mem_svc = MemoryService(uow=memory_uow, embeddings=embeddings)
-                    await mem_svc.store(
+                    note = await mem_svc.store(
                         text=user_text,
                         intent=intent,
                         source_message_id=event.id,
                     )
+
+                    # Process specialist data (tasks, expenses, workouts, projects)
+                    specialist_uow = SQLAlchemyUnitOfWork(session_factory)
+                    specialist = SpecialistService(uow=specialist_uow)
+                    specialist_meta = await specialist.process(note, intent)
 
                     # Mark event as processed
                     uow3 = SQLAlchemyUnitOfWork(session_factory)
