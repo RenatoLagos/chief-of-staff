@@ -1,0 +1,82 @@
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import AsyncGenerator
+
+import structlog
+from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+
+from chief_of_staff.apps.api.routes.chat import router as chat_router
+from chief_of_staff.apps.api.routes.health import router as health_router
+from chief_of_staff.domain.services.classifier import ClassifierService
+from chief_of_staff.domain.services.orchestrator import OrchestratorService
+from chief_of_staff.infra.audio.openai_tts import OpenAITextToSpeech
+from chief_of_staff.infra.audio.whisper import WhisperTranscriber
+from chief_of_staff.infra.database.engine import build_engine, build_session_factory
+from chief_of_staff.infra.llm.anthropic import AnthropicClassifier, AnthropicLLM
+from chief_of_staff.infra.llm.fallback import FallbackLLM
+from chief_of_staff.infra.llm.openai_chat import OpenAIClassifier, OpenAILLM
+from chief_of_staff.infra.storage.filesystem import LocalAudioStore
+from chief_of_staff.settings import Settings
+
+logger = structlog.get_logger()
+
+STATIC_DIR = Path(__file__).resolve().parent.parent.parent / "static"
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or Settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+        engine = build_engine(
+            settings.database_url,
+            pool_size=settings.database_pool_size,
+            echo=settings.database_echo,
+        )
+        app.state.engine = engine
+        app.state.session_factory = build_session_factory(engine)
+        app.state.audio_store = LocalAudioStore(settings.audio_storage_path)
+        app.state.transcriber = WhisperTranscriber(
+            model_size=settings.whisper_model,
+            device=settings.whisper_device,
+            compute_type=settings.whisper_compute_type,
+        )
+        app.state.tts = OpenAITextToSpeech(
+            api_key=settings.openai_api_key.get_secret_value(),
+            model=settings.tts_model,
+            voice=settings.tts_voice,
+        )
+
+        # LLM services — Anthropic primary, OpenAI fallback
+        anthropic_key = settings.anthropic_api_key.get_secret_value()
+        openai_key = settings.openai_api_key.get_secret_value()
+
+        classifier_llm = FallbackLLM(
+            primary=AnthropicClassifier(api_key=anthropic_key),
+            fallback=OpenAIClassifier(api_key=openai_key),
+        )
+        orchestrator_llm = FallbackLLM(
+            primary=AnthropicLLM(api_key=anthropic_key),
+            fallback=OpenAILLM(api_key=openai_key),
+        )
+
+        app.state.classifier = ClassifierService(classifier_llm)
+        app.state.orchestrator = OrchestratorService(orchestrator_llm)
+
+        logger.info("app_started", api_port=settings.api_port)
+        yield
+        await engine.dispose()
+        logger.info("app_stopped")
+
+    app = FastAPI(
+        title="Chief of Staff",
+        version="0.1.0",
+        lifespan=lifespan,
+    )
+    app.include_router(health_router)
+    app.include_router(chat_router)
+    app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True), name="static")
+    return app

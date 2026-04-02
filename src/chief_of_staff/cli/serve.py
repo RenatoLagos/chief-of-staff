@@ -1,0 +1,58 @@
+from __future__ import annotations
+
+import asyncio
+import logging
+
+import structlog
+import uvicorn
+
+from chief_of_staff.apps.api.main import create_app
+from chief_of_staff.settings import Settings
+
+_NAME_TO_LEVEL: dict[str, int] = {
+    "debug": logging.DEBUG,
+    "info": logging.INFO,
+    "warning": logging.WARNING,
+    "error": logging.ERROR,
+    "critical": logging.CRITICAL,
+}
+
+logger = structlog.get_logger()
+
+
+async def _run() -> None:
+    settings = Settings()
+
+    structlog.configure(
+        wrapper_class=structlog.make_filtering_bound_logger(
+            _NAME_TO_LEVEL.get(settings.log_level.lower(), logging.INFO)
+        ),
+        processors=[
+            structlog.contextvars.merge_contextvars,
+            structlog.processors.add_log_level,
+            structlog.processors.TimeStamper(fmt="iso"),
+            structlog.dev.ConsoleRenderer()
+            if settings.log_format == "console"
+            else structlog.processors.JSONRenderer(),
+        ],
+    )
+
+    app = create_app(settings)
+    config = uvicorn.Config(
+        app,
+        host=settings.api_host,
+        port=settings.api_port,
+        log_level=settings.log_level.lower(),
+    )
+    server = uvicorn.Server(config)
+
+    logger.info("starting_server", host=settings.api_host, port=settings.api_port)
+    await server.serve()
+
+
+def main() -> None:
+    asyncio.run(_run())
+
+
+if __name__ == "__main__":
+    main()
