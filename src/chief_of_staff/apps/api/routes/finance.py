@@ -1,0 +1,271 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from decimal import Decimal
+from uuid import UUID
+
+from fastapi import APIRouter, Request
+from pydantic import BaseModel
+from sqlalchemy import func, select, update
+
+from chief_of_staff.domain.models.base import new_id
+from chief_of_staff.infra.database.orm import DebtRow, ExpenseRow, InvestmentRow
+from chief_of_staff.infra.database.repositories.unit_of_work import SQLAlchemyUnitOfWork
+
+router = APIRouter(prefix="/api/finance", tags=["finance"])
+
+
+# --- Schemas ---
+
+class DebtIn(BaseModel):
+    creditor: str
+    description: str | None = None
+    total_amount: float
+    remaining_amount: float
+    currency: str = "USD"
+    interest_rate: float | None = None
+    monthly_payment: float | None = None
+    due_day: int | None = None
+
+
+class DebtOut(BaseModel):
+    id: UUID
+    creditor: str
+    description: str | None
+    total_amount: float
+    remaining_amount: float
+    currency: str
+    interest_rate: float | None
+    monthly_payment: float | None
+    due_day: int | None
+    status: str
+    created_at: datetime
+
+
+class InvestmentIn(BaseModel):
+    name: str
+    investment_type: str = "other"
+    initial_amount: float
+    current_value: float
+    currency: str = "USD"
+    platform: str | None = None
+    notes: str | None = None
+
+
+class InvestmentOut(BaseModel):
+    id: UUID
+    name: str
+    investment_type: str
+    initial_amount: float
+    current_value: float
+    currency: str
+    platform: str | None
+    notes: str | None
+    status: str
+    roi_percent: float
+    created_at: datetime
+
+
+class FinancialOverview(BaseModel):
+    total_expenses: float
+    expenses_by_category: dict[str, float]
+    total_debt: float
+    total_debt_remaining: float
+    monthly_debt_payments: float
+    total_invested: float
+    total_investment_value: float
+    investment_roi_percent: float
+    net_worth_estimate: float
+
+
+# --- Debts CRUD ---
+
+@router.get("/debts", response_model=list[DebtOut])
+async def list_debts(request: Request, status: str = "active") -> list[DebtOut]:
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    async with uow:
+        rows = (await uow._session.execute(
+            select(DebtRow).where(DebtRow.status == status).order_by(DebtRow.created_at.desc())
+        )).scalars().all()
+    return [
+        DebtOut(
+            id=r.id, creditor=r.creditor, description=r.description,
+            total_amount=float(r.total_amount), remaining_amount=float(r.remaining_amount),
+            currency=r.currency, interest_rate=float(r.interest_rate) if r.interest_rate else None,
+            monthly_payment=float(r.monthly_payment) if r.monthly_payment else None,
+            due_day=r.due_day, status=r.status, created_at=r.created_at,
+        )
+        for r in rows
+    ]
+
+
+@router.post("/debts", response_model=DebtOut)
+async def create_debt(request: Request, debt: DebtIn) -> DebtOut:
+    debt_id = new_id()
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    async with uow:
+        row = DebtRow(
+            id=debt_id, creditor=debt.creditor, description=debt.description,
+            total_amount=Decimal(str(debt.total_amount)),
+            remaining_amount=Decimal(str(debt.remaining_amount)),
+            currency=debt.currency,
+            interest_rate=Decimal(str(debt.interest_rate)) if debt.interest_rate else None,
+            monthly_payment=Decimal(str(debt.monthly_payment)) if debt.monthly_payment else None,
+            due_day=debt.due_day,
+        )
+        uow._session.add(row)
+        await uow.commit()
+    return DebtOut(
+        id=debt_id, creditor=debt.creditor, description=debt.description,
+        total_amount=debt.total_amount, remaining_amount=debt.remaining_amount,
+        currency=debt.currency, interest_rate=debt.interest_rate,
+        monthly_payment=debt.monthly_payment, due_day=debt.due_day,
+        status="active", created_at=datetime.now(UTC),
+    )
+
+
+@router.patch("/debts/{debt_id}/payment")
+async def record_payment(request: Request, debt_id: UUID, amount: float) -> dict:
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    async with uow:
+        row = (await uow._session.execute(
+            select(DebtRow).where(DebtRow.id == debt_id)
+        )).scalar_one_or_none()
+        if not row:
+            return {"error": "Debt not found"}
+        new_remaining = max(float(row.remaining_amount) - amount, 0)
+        values = {"remaining_amount": Decimal(str(new_remaining))}
+        if new_remaining == 0:
+            values["status"] = "paid"
+            values["paid_at"] = datetime.now(UTC)
+        await uow._session.execute(
+            update(DebtRow).where(DebtRow.id == debt_id).values(**values)
+        )
+        await uow.commit()
+    return {"remaining": new_remaining, "status": "paid" if new_remaining == 0 else "active"}
+
+
+@router.delete("/debts/{debt_id}")
+async def delete_debt(request: Request, debt_id: UUID) -> dict:
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    async with uow:
+        await uow._session.execute(
+            update(DebtRow).where(DebtRow.id == debt_id).values(status="deleted")
+        )
+        await uow.commit()
+    return {"status": "deleted"}
+
+
+# --- Investments CRUD ---
+
+@router.get("/investments", response_model=list[InvestmentOut])
+async def list_investments(request: Request) -> list[InvestmentOut]:
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    async with uow:
+        rows = (await uow._session.execute(
+            select(InvestmentRow).where(InvestmentRow.status == "active").order_by(InvestmentRow.created_at.desc())
+        )).scalars().all()
+    return [
+        InvestmentOut(
+            id=r.id, name=r.name, investment_type=r.investment_type,
+            initial_amount=float(r.initial_amount), current_value=float(r.current_value),
+            currency=r.currency, platform=r.platform, notes=r.notes,
+            status=r.status,
+            roi_percent=round((float(r.current_value) - float(r.initial_amount)) / float(r.initial_amount) * 100, 2) if float(r.initial_amount) > 0 else 0,
+            created_at=r.created_at,
+        )
+        for r in rows
+    ]
+
+
+@router.post("/investments", response_model=InvestmentOut)
+async def create_investment(request: Request, inv: InvestmentIn) -> InvestmentOut:
+    inv_id = new_id()
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    async with uow:
+        row = InvestmentRow(
+            id=inv_id, name=inv.name, investment_type=inv.investment_type,
+            initial_amount=Decimal(str(inv.initial_amount)),
+            current_value=Decimal(str(inv.current_value)),
+            currency=inv.currency, platform=inv.platform, notes=inv.notes,
+        )
+        uow._session.add(row)
+        await uow.commit()
+    roi = round((inv.current_value - inv.initial_amount) / inv.initial_amount * 100, 2) if inv.initial_amount > 0 else 0
+    return InvestmentOut(
+        id=inv_id, name=inv.name, investment_type=inv.investment_type,
+        initial_amount=inv.initial_amount, current_value=inv.current_value,
+        currency=inv.currency, platform=inv.platform, notes=inv.notes,
+        status="active", roi_percent=roi, created_at=datetime.now(UTC),
+    )
+
+
+@router.patch("/investments/{inv_id}/update-value")
+async def update_investment_value(request: Request, inv_id: UUID, current_value: float) -> dict:
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    async with uow:
+        await uow._session.execute(
+            update(InvestmentRow).where(InvestmentRow.id == inv_id).values(
+                current_value=Decimal(str(current_value)), last_updated=datetime.now(UTC)
+            )
+        )
+        await uow.commit()
+    return {"current_value": current_value}
+
+
+@router.delete("/investments/{inv_id}")
+async def delete_investment(request: Request, inv_id: UUID) -> dict:
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    async with uow:
+        await uow._session.execute(
+            update(InvestmentRow).where(InvestmentRow.id == inv_id).values(status="deleted")
+        )
+        await uow.commit()
+    return {"status": "deleted"}
+
+
+# --- Financial Overview ---
+
+@router.get("/overview", response_model=FinancialOverview)
+async def financial_overview(request: Request) -> FinancialOverview:
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    async with uow:
+        # Expenses
+        exp_result = (await uow._session.execute(
+            select(func.sum(ExpenseRow.amount))
+        )).scalar() or 0
+        total_expenses = float(exp_result)
+
+        cat_rows = (await uow._session.execute(
+            select(ExpenseRow.expense_category, func.sum(ExpenseRow.amount))
+            .group_by(ExpenseRow.expense_category)
+        )).all()
+        expenses_by_category = {r[0]: float(r[1]) for r in cat_rows}
+
+        # Debts
+        debt_rows = (await uow._session.execute(
+            select(DebtRow).where(DebtRow.status == "active")
+        )).scalars().all()
+        total_debt = sum(float(d.total_amount) for d in debt_rows)
+        total_remaining = sum(float(d.remaining_amount) for d in debt_rows)
+        monthly_payments = sum(float(d.monthly_payment or 0) for d in debt_rows)
+
+        # Investments
+        inv_rows = (await uow._session.execute(
+            select(InvestmentRow).where(InvestmentRow.status == "active")
+        )).scalars().all()
+        total_invested = sum(float(i.initial_amount) for i in inv_rows)
+        total_value = sum(float(i.current_value) for i in inv_rows)
+        roi = round((total_value - total_invested) / total_invested * 100, 2) if total_invested > 0 else 0
+
+    return FinancialOverview(
+        total_expenses=total_expenses,
+        expenses_by_category=expenses_by_category,
+        total_debt=total_debt,
+        total_debt_remaining=total_remaining,
+        monthly_debt_payments=monthly_payments,
+        total_invested=total_invested,
+        total_investment_value=total_value,
+        investment_roi_percent=roi,
+        net_worth_estimate=total_value - total_remaining,
+    )

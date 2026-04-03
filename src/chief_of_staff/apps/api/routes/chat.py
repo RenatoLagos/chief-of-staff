@@ -5,7 +5,7 @@ import json
 from datetime import UTC, datetime
 
 import structlog
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Request, UploadFile, WebSocket, WebSocketDisconnect
 
 from chief_of_staff.domain.models.event import EventStatus
 from chief_of_staff.domain.models.intent import Action
@@ -197,3 +197,96 @@ async def _send_reply(
             }
         )
     )
+
+
+@router.post("/api/audio")
+async def upload_audio(request: Request, file: UploadFile) -> dict:
+    """HTTP endpoint for uploading audio — more reliable than WebSocket for large files."""
+    app = request.app
+    session_factory = app.state.session_factory
+    audio_store = app.state.audio_store
+    transcriber = app.state.transcriber
+    classifier = app.state.classifier
+    orchestrator = app.state.orchestrator
+    embeddings = app.state.embeddings
+    tts = app.state.tts
+
+    audio_bytes = await file.read()
+    extension = ".webm"
+    if file.filename:
+        ext = file.filename.rsplit(".", 1)[-1] if "." in file.filename else "webm"
+        extension = f".{ext}"
+
+    # Ingest
+    uow = SQLAlchemyUnitOfWork(session_factory)
+    ingest = IngestService(uow=uow, audio_store=audio_store)
+    event = await ingest.ingest_voice(
+        source="pwa",
+        source_message_id=f"pwa-{datetime.now(UTC).timestamp()}",
+        audio_data=audio_bytes,
+        channel=Channel.API,
+        raw_payload={"source": "pwa", "audio_size": len(audio_bytes)},
+        extension=extension,
+    )
+
+    # Transcribe
+    audio_path = await audio_store.get_path(event.id, extension)
+    if not audio_path or not audio_path.exists():
+        return {"error": "Audio file not found", "event_id": event.id.hex[:8]}
+
+    try:
+        result = await transcriber.transcribe(audio_path)
+        user_text = result.text
+
+        uow2 = SQLAlchemyUnitOfWork(session_factory)
+        async with uow2:
+            await uow2.messages.update_transcript(event.id, result.text, result.language)
+            await uow2.commit()
+    except Exception:
+        logger.exception("transcription_failed")
+        return {"error": "Transcription failed", "event_id": event.id.hex[:8]}
+
+    # Classify + Act
+    intent = await classifier.classify(user_text)
+    memory_context = None
+
+    if intent.action == Action.STORE:
+        memory_uow = SQLAlchemyUnitOfWork(session_factory)
+        mem_svc = MemoryService(uow=memory_uow, embeddings=embeddings)
+        note = await mem_svc.store(text=user_text, intent=intent, source_message_id=event.id)
+
+        specialist_uow = SQLAlchemyUnitOfWork(session_factory)
+        specialist = SpecialistService(uow=specialist_uow)
+        await specialist.process(note, intent)
+
+        uow3 = SQLAlchemyUnitOfWork(session_factory)
+        async with uow3:
+            await uow3.events.update_status(event.id, EventStatus.PROCESSED)
+            await uow3.commit()
+
+    elif intent.action == Action.QUERY:
+        memory_uow = SQLAlchemyUnitOfWork(session_factory)
+        mem_svc = MemoryService(uow=memory_uow, embeddings=embeddings)
+        memory_context = await mem_svc.search(user_text, limit=5)
+
+    # Respond
+    response = await orchestrator.respond(user_text, intent, memory_context)
+
+    # TTS
+    audio_b64 = None
+    try:
+        tts_bytes = await tts.synthesize(response.text)
+        audio_b64 = base64.b64encode(tts_bytes).decode()
+    except Exception:
+        logger.exception("tts_failed")
+
+    return {
+        "event_id": event.id.hex[:8],
+        "transcript": user_text,
+        "message": response.text,
+        "audio": audio_b64,
+        "intent": {
+            "action": intent.action.value,
+            "category": intent.category.value,
+        },
+    }

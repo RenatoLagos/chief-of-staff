@@ -202,6 +202,7 @@
         <h1>Chief of Staff</h1>
         <span class="status" id="statusText">Connecting...</span>
         <a href="/planner.html" style="color:var(--accent);font-size:13px;text-decoration:none;margin-left:8px;">Planner</a>
+        <a href="/finance.html" style="color:var(--accent);font-size:13px;text-decoration:none;margin-left:4px;">Finance</a>
         <a href="/dashboard.html" style="color:var(--accent);font-size:13px;text-decoration:none;margin-left:4px;">Dashboard</a>
     </header>
 
@@ -334,10 +335,11 @@
 
         // --- Audio recording ---
         let isRecording = false;
+        let activeStream = null;
 
         recordBtn.addEventListener('click', async () => {
             if (isRecording) {
-                stopRecording();
+                await stopAndSend();
             } else {
                 await startRecording();
             }
@@ -345,21 +347,15 @@
 
         async function startRecording() {
             try {
-                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-                mediaRecorder = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus' });
+                activeStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                mediaRecorder = new MediaRecorder(activeStream);
                 audioChunks = [];
 
                 mediaRecorder.ondataavailable = (e) => {
-                    if (e.data.size > 0) audioChunks.push(e.data);
+                    if (e.data && e.data.size > 0) audioChunks.push(e.data);
                 };
 
-                mediaRecorder.onstop = async () => {
-                    stream.getTracks().forEach(t => t.stop());
-                    const blob = new Blob(audioChunks, { type: 'audio/webm' });
-                    await sendAudio(blob);
-                };
-
-                mediaRecorder.start();
+                mediaRecorder.start(500);
                 isRecording = true;
                 recordBtn.classList.add('recording');
                 textInput.style.display = 'none';
@@ -379,31 +375,84 @@
             }
         }
 
-        function stopRecording() {
-            if (mediaRecorder && mediaRecorder.state === 'recording') {
-                mediaRecorder.stop();
-            }
+        async function stopAndSend() {
+            // Stop UI immediately
             isRecording = false;
             recordBtn.classList.remove('recording');
             textInput.style.display = '';
             recordingIndicator.classList.remove('active');
             clearInterval(recordingInterval);
+
+            if (!mediaRecorder) return;
+
+            // Request final data and wait for it
+            await new Promise((resolve) => {
+                mediaRecorder.onstop = resolve;
+                if (mediaRecorder.state === 'recording' || mediaRecorder.state === 'paused') {
+                    mediaRecorder.requestData();
+                    mediaRecorder.stop();
+                } else {
+                    resolve();
+                }
+            });
+
+            // Stop mic
+            if (activeStream) {
+                activeStream.getTracks().forEach(t => t.stop());
+                activeStream = null;
+            }
+
+            // Build and send blob
+            if (audioChunks.length > 0) {
+                const blob = new Blob(audioChunks, { type: 'audio/webm' });
+                if (blob.size > 0) {
+                    await sendAudio(blob);
+                }
+            }
         }
 
         async function sendAudio(blob) {
-            if (!ws || ws.readyState !== WebSocket.OPEN) return;
-
-            const buffer = await blob.arrayBuffer();
-            const b64 = btoa(String.fromCharCode(...new Uint8Array(buffer)));
-
-            ws.send(JSON.stringify({
-                type: 'audio',
-                audio: b64,
-                extension: '.webm',
-            }));
-
             const elapsed = Math.floor((Date.now() - recordStartTime) / 1000);
             addMessage(`Voice note (${elapsed}s)`, 'user', new Date().toISOString());
+            updateStatus('Uploading...');
+
+            try {
+                const formData = new FormData();
+                formData.append('file', blob, `voice.webm`);
+
+                const res = await fetch('/api/audio', {
+                    method: 'POST',
+                    body: formData,
+                });
+
+                removeStatus();
+
+                if (!res.ok) {
+                    addMessage('Failed to upload voice note.', 'bot');
+                    return;
+                }
+
+                const data = await res.json();
+
+                if (data.error) {
+                    addMessage(data.error, 'bot');
+                    return;
+                }
+
+                if (data.transcript) {
+                    addMessage(`"${data.transcript}"`, 'status');
+                }
+
+                addMessage(data.message, 'bot', new Date().toISOString());
+
+                if (data.audio) {
+                    playAudio(data.audio);
+                }
+            } catch (err) {
+                console.error('sendAudio failed:', err);
+                removeStatus();
+                addMessage('Failed to send voice note. Try again.', 'bot');
+            }
         }
 
         // --- Audio playback ---
