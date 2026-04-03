@@ -102,6 +102,28 @@ async def list_projects(request: Request) -> list[ProjectOut]:
     return result
 
 
+# --- Archived projects (MUST be before /{project_id} routes) ---
+
+@router.get("/archived/list", response_model=list[ProjectOut])
+async def list_archived(request: Request) -> list[ProjectOut]:
+    sf = request.app.state.session_factory
+    uow = SQLAlchemyUnitOfWork(sf)
+    async with uow:
+        projects = (await uow._session.execute(
+            select(ProjectRow).where(ProjectRow.project_status == "archived")
+            .order_by(ProjectRow.created_at.desc()).limit(50)
+        )).scalars().all()
+    return [
+        ProjectOut(
+            id=p.id, note_id=p.note_id, project_name=p.project_name,
+            project_status=p.project_status, summary=p.summary,
+            idea_note_id=p.idea_note_id, created_at=p.created_at,
+            task_count=0, expense_total=0,
+        )
+        for p in projects
+    ]
+
+
 # --- Project detail with metrics ---
 
 @router.get("/{project_id}", response_model=ProjectDetail)
@@ -242,28 +264,6 @@ async def update_status(request: Request, project_id: UUID, status: str) -> dict
         )
         await uow.commit()
     return {"status": status}
-
-
-# --- Archived projects ---
-
-@router.get("/archived/list", response_model=list[ProjectOut])
-async def list_archived(request: Request) -> list[ProjectOut]:
-    sf = request.app.state.session_factory
-    uow = SQLAlchemyUnitOfWork(sf)
-    async with uow:
-        projects = (await uow._session.execute(
-            select(ProjectRow).where(ProjectRow.project_status == "archived")
-            .order_by(ProjectRow.created_at.desc()).limit(50)
-        )).scalars().all()
-    return [
-        ProjectOut(
-            id=p.id, note_id=p.note_id, project_name=p.project_name,
-            project_status=p.project_status, summary=p.summary,
-            idea_note_id=p.idea_note_id, created_at=p.created_at,
-            task_count=0, expense_total=0,
-        )
-        for p in projects
-    ]
 
 
 # --- Project features/notes ---
