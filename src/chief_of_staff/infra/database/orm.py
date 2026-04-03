@@ -103,6 +103,7 @@ class ExpenseRow(Base):
     currency: Mapped[str] = mapped_column(String(10), nullable=False, default="USD")
     expense_category: Mapped[str] = mapped_column(String(50), nullable=False, default="other")
     description: Mapped[str | None] = mapped_column(String(500))
+    project_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
     )
@@ -130,6 +131,7 @@ class ProjectRow(Base):
     project_name: Mapped[str] = mapped_column(String(200), nullable=False)
     project_status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
     summary: Mapped[str | None] = mapped_column(Text)
+    idea_note_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
     )
@@ -269,3 +271,29 @@ class ConversationMessageRow(Base):
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
     )
+
+
+class ProjectMetricConfigRow(Base):
+    __tablename__ = "project_metrics_config"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("projects.id"), nullable=False)
+    metric_name: Mapped[str] = mapped_column(String(50), nullable=False)
+    metric_type: Mapped[str] = mapped_column(String(20), nullable=False, default="count")
+    target_value: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    unit: Mapped[str | None] = mapped_column(String(20))
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class ProjectMetricSnapshotRow(Base):
+    __tablename__ = "project_metric_snapshots"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    config_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("project_metrics_config.id"), nullable=False)
+    value: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    recorded_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
+    )
+    source: Mapped[str] = mapped_column(String(20), nullable=False, default="manual")

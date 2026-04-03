@@ -16,6 +16,7 @@ from chief_of_staff.apps.api.routes.finance import router as finance_router
 from chief_of_staff.apps.api.routes.ideas import router as ideas_router
 from chief_of_staff.apps.api.routes.notes import router as notes_router
 from chief_of_staff.apps.api.routes.planner import router as planner_router
+from chief_of_staff.apps.api.routes.projects import router as projects_router
 from chief_of_staff.apps.api.routes.reviews import router as reviews_router
 from chief_of_staff.apps.api.routes.tasks import router as tasks_router
 from chief_of_staff.domain.services.classifier import ClassifierService
@@ -96,6 +97,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(finance_router)
     app.include_router(ideas_router)
     app.include_router(planner_router)
+    app.include_router(projects_router)
     app.include_router(reviews_router)
     app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True), name="static")
     return app

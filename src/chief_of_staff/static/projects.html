@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#1a1a2e">
+    <title>Projects — Chief of Staff</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        :root { --bg: #0f0f1a; --surface: #1a1a2e; --surface2: #252540; --surface3: #2f2f50; --accent: #6c63ff; --text: #e8e8f0; --text-dim: #8888aa; --success: #4ade80; --danger: #ef4444; --warning: #fbbf24; --radius: 12px; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); min-height: 100dvh; padding-bottom: 40px; }
+        nav { position: sticky; top: 0; z-index: 10; background: var(--surface); border-bottom: 1px solid var(--surface2); padding: 12px 16px; display: flex; align-items: center; gap: 12px; }
+        nav h1 { font-size: 18px; } nav .links { margin-left: auto; display: flex; gap: 12px; } nav a { color: var(--accent); text-decoration: none; font-size: 13px; }
+
+        .project-list { padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
+        .project-card { background: var(--surface); border-radius: var(--radius); padding: 16px; border-left: 3px solid var(--accent); cursor: pointer; }
+        .project-card .top { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+        .project-card .name { font-size: 16px; font-weight: 600; flex: 1; }
+        .status-badge { font-size: 11px; padding: 3px 8px; border-radius: 10px; text-transform: uppercase; letter-spacing: 0.5px; }
+        .status-badge.active { background: rgba(74,222,128,0.15); color: var(--success); }
+        .status-badge.paused { background: rgba(251,191,36,0.15); color: var(--warning); }
+        .status-badge.completed { background: rgba(108,99,255,0.15); color: var(--accent); }
+        .project-card .summary { font-size: 13px; color: var(--text-dim); margin-bottom: 8px; }
+        .project-card .stats { display: flex; gap: 16px; font-size: 12px; color: var(--text-dim); }
+
+        .detail-section { padding: 16px; }
+        .detail-section h2 { font-size: 15px; margin-bottom: 10px; }
+
+        .metric-card { background: var(--surface); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 6px; display: flex; align-items: center; gap: 12px; }
+        .metric-card .metric-info { flex: 1; }
+        .metric-card .metric-name { font-size: 13px; color: var(--text-dim); }
+        .metric-card .metric-value { font-size: 22px; font-weight: 700; }
+        .metric-card .metric-target { font-size: 11px; color: var(--text-dim); }
+        .metric-card .actions { display: flex; gap: 6px; }
+        .metric-card .actions button { background: var(--surface2); border: none; border-radius: 6px; padding: 6px 10px; color: var(--text-dim); font-size: 11px; cursor: pointer; }
+
+        .add-btn { background: var(--surface2); border: 1px solid var(--surface3); border-radius: var(--radius); padding: 10px 16px; color: var(--accent); font-size: 13px; cursor: pointer; width: 100%; text-align: center; margin-top: 8px; }
+
+        .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 100; align-items: flex-end; justify-content: center; }
+        .modal-overlay.active { display: flex; }
+        .modal { background: var(--surface); border-radius: var(--radius) var(--radius) 0 0; padding: 20px; width: 100%; max-width: 600px; max-height: 80dvh; overflow-y: auto; }
+        .modal h2 { margin-bottom: 12px; font-size: 16px; }
+        .modal label { display: block; font-size: 13px; color: var(--text-dim); margin-top: 10px; }
+        .modal input, .modal select { width: 100%; background: var(--surface2); border: none; border-radius: 8px; padding: 10px; color: var(--text); font-size: 14px; margin-top: 4px; outline: none; }
+        .modal .btn-row { display: flex; gap: 8px; margin-top: 16px; }
+        .modal .btn-row button { flex: 1; padding: 10px; border-radius: 8px; border: none; font-size: 14px; cursor: pointer; }
+        .modal .btn-save { background: var(--accent); color: white; }
+        .modal .btn-cancel { background: var(--surface2); color: var(--text); }
+
+        .back-btn { background: none; border: none; color: var(--accent); font-size: 14px; cursor: pointer; }
+        .empty { color: var(--text-dim); font-size: 13px; padding: 40px 16px; text-align: center; }
+    </style>
+</head>
+<body>
+    <nav>
+        <button class="back-btn" id="backBtn" onclick="showList()" style="display:none">← Back</button>
+        <h1 id="pageTitle">Projects</h1>
+        <div class="links"><a href="/planner.html">Planner</a><a href="/finance.html">Finance</a><a href="/">Chat</a><a href="/dashboard.html">Dashboard</a></div>
+    </nav>
+
+    <div id="listView">
+        <div class="project-list" id="projectList"><div class="empty">Loading...</div></div>
+    </div>
+
+    <div id="detailView" style="display:none">
+        <div class="detail-section">
+            <h2>KPI Metrics</h2>
+            <div id="metricsList"></div>
+            <button class="add-btn" onclick="showAddMetric()">+ Add Metric</button>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="modal">
+        <div class="modal" id="modalContent"></div>
+    </div>
+
+    <script>
+        let currentProjectId = null;
+        function escHtml(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+        const fmt = (n) => n != null ? n.toLocaleString('en', {minimumFractionDigits: 0, maximumFractionDigits: 2}) : '—';
+        function closeModal() { document.getElementById('modal').classList.remove('active'); }
+        document.getElementById('modal').addEventListener('click', e => { if (e.target === e.currentTarget) closeModal(); });
+
+        // --- List ---
+        async function loadProjects() {
+            const res = await fetch('/api/projects');
+            const projects = await res.json();
+            const el = document.getElementById('projectList');
+            if (!projects.length) {
+                el.innerHTML = '<div class="empty">No projects yet. Tell your Chief of Staff about a project or promote an idea.</div>';
+                return;
+            }
+            el.innerHTML = projects.map(p => `
+                <div class="project-card" onclick="openProject('${p.id}')">
+                    <div class="top">
+                        <span class="name">${escHtml(p.project_name)}</span>
+                        <span class="status-badge ${p.project_status}">${p.project_status}</span>
+                    </div>
+                    ${p.summary ? `<div class="summary">${escHtml(p.summary).substring(0, 150)}</div>` : ''}
+                    <div class="stats">
+                        <span>Tasks: ${p.task_count}</span>
+                        <span>Expenses: $${fmt(p.expense_total)}</span>
+                        <button onclick="event.stopPropagation();deleteProject('${p.id}')" style="margin-left:auto;background:none;border:none;color:var(--text-dim);cursor:pointer;font-size:12px;">Delete</button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        async function deleteProject(id) {
+            if (!confirm('Delete this project?')) return;
+            await fetch(`/api/projects/${id}/status?status=deleted`, { method: 'PATCH' });
+            loadProjects();
+        }
+
+        function showList() {
+            document.getElementById('listView').style.display = '';
+            document.getElementById('detailView').style.display = 'none';
+            document.getElementById('backBtn').style.display = 'none';
+            document.getElementById('pageTitle').textContent = 'Projects';
+            currentProjectId = null;
+        }
+
+        // --- Detail ---
+        async function openProject(id) {
+            currentProjectId = id;
+            const res = await fetch(`/api/projects/${id}`);
+            const data = await res.json();
+
+            document.getElementById('listView').style.display = 'none';
+            document.getElementById('detailView').style.display = '';
+            document.getElementById('backBtn').style.display = '';
+            document.getElementById('pageTitle').textContent = data.project.project_name;
+
+            renderMetrics(data.metrics);
+        }
+
+        function renderMetrics(metrics) {
+            const el = document.getElementById('metricsList');
+            if (!metrics.length) {
+                el.innerHTML = '<div style="color:var(--text-dim);font-size:13px;padding:8px 0">No metrics configured. Add KPIs to track.</div>';
+                return;
+            }
+            el.innerHTML = metrics.map(m => {
+                const pct = m.target_value && m.latest_value ? Math.min((m.latest_value / m.target_value) * 100, 100).toFixed(0) : null;
+                const color = pct && pct >= 100 ? 'var(--success)' : pct && pct >= 50 ? 'var(--warning)' : 'var(--accent)';
+                return `<div class="metric-card">
+                    <div class="metric-info">
+                        <div class="metric-name">${escHtml(m.metric_name)} ${m.unit ? '(' + m.unit + ')' : ''}</div>
+                        <div class="metric-value" style="color:${color}">${m.latest_value != null ? fmt(m.latest_value) : '—'}</div>
+                        ${m.target_value ? `<div class="metric-target">Target: ${fmt(m.target_value)} ${pct ? '(' + pct + '%)' : ''}</div>` : ''}
+                    </div>
+                    <div class="actions">
+                        <button onclick="addSnapshot('${m.id}')">+ Record</button>
+                        <button onclick="viewHistory('${m.id}', '${escHtml(m.metric_name)}')">History</button>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        // --- Add metric ---
+        function showAddMetric() {
+            document.getElementById('modalContent').innerHTML = `
+                <h2>Add KPI Metric</h2>
+                <label>Metric Name</label>
+                <input id="mName" placeholder="e.g. MRR, Users, Revenue">
+                <label>Type</label>
+                <select id="mType"><option value="currency">Currency ($)</option><option value="count">Count</option><option value="percentage">Percentage</option></select>
+                <label>Target Value (optional)</label>
+                <input id="mTarget" type="number" step="0.01" placeholder="e.g. 10000">
+                <label>Unit (optional)</label>
+                <input id="mUnit" placeholder="e.g. USD, users, %">
+                <div class="btn-row"><button class="btn-cancel" onclick="closeModal()">Cancel</button><button class="btn-save" onclick="saveMetric()">Save</button></div>
+            `;
+            document.getElementById('modal').classList.add('active');
+        }
+
+        async function saveMetric() {
+            await fetch(`/api/projects/${currentProjectId}/metrics`, {
+                method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    metric_name: document.getElementById('mName').value,
+                    metric_type: document.getElementById('mType').value,
+                    target_value: parseFloat(document.getElementById('mTarget').value) || null,
+                    unit: document.getElementById('mUnit').value || null,
+                }),
+            });
+            closeModal();
+            openProject(currentProjectId);
+        }
+
+        // --- Snapshots ---
+        async function addSnapshot(configId) {
+            const val = prompt('Enter current value:');
+            if (!val) return;
+            await fetch(`/api/projects/${currentProjectId}/metrics/${configId}/snapshot`, {
+                method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ value: parseFloat(val) }),
+            });
+            openProject(currentProjectId);
+        }
+
+        async function viewHistory(configId, name) {
+            const res = await fetch(`/api/projects/${currentProjectId}/metrics/${configId}/history`);
+            const snaps = await res.json();
+
+            let html = `<h2>${escHtml(name)} — History</h2>`;
+            if (!snaps.length) {
+                html += '<div style="color:var(--text-dim);padding:12px 0">No data points yet.</div>';
+            } else {
+                html += snaps.map(s => {
+                    const date = new Date(s.recorded_at).toLocaleDateString('en', {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'});
+                    return `<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--surface2)">
+                        <span style="font-weight:600">${fmt(s.value)}</span>
+                        <span style="font-size:12px;color:var(--text-dim)">${date}</span>
+                    </div>`;
+                }).join('');
+            }
+            html += `<div class="btn-row"><button class="btn-cancel" onclick="closeModal()">Close</button></div>`;
+
+            document.getElementById('modalContent').innerHTML = html;
+            document.getElementById('modal').classList.add('active');
+        }
+
+        // --- Init ---
+        loadProjects();
+    </script>
+</body>
+</html>

@@ -323,7 +323,7 @@
                     <div class="title">${escHtml(n.title)}</div>
                     ${body ? `<div class="body">${escHtml(body)}</div>` : ''}
                     <div class="card-actions">
-                        ${n.note_type === 'idea' ? `<button onclick="evaluateIdea('${n.id}', this)" style="color:var(--accent)">Evaluate</button>` : ''}
+                        ${n.note_type === 'idea' ? `<button onclick="evaluateIdea('${n.id}', this)" style="color:var(--accent)">Evaluate</button><button onclick="promoteToProject('${n.id}')" style="color:var(--success)">→ Project</button>` : ''}
                         <button onclick="archiveNote('${n.id}', this)">Archive</button>
                         <button class="del" onclick="deleteNote('${n.id}', this)">Delete</button>
                     </div>
@@ -335,6 +335,14 @@
             const d = document.createElement('div');
             d.textContent = s;
             return d.innerHTML;
+        }
+
+        // --- Promote to Project ---
+        async function promoteToProject(noteId) {
+            const res = await fetch(`/api/projects/promote/${noteId}`, { method: 'POST' });
+            const data = await res.json();
+            if (data.error) { alert(data.error); return; }
+            alert(`Project created: ${data.project_name}`);
         }
 
         // --- Filters ---
