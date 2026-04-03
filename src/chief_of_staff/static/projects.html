@@ -193,12 +193,7 @@
         }
 
         function showAddFeature() {
-            document.getElementById('modalContent').innerHTML = \`
-                <h2>Add Feature</h2>
-                <label>Title</label><input id="fTitle" placeholder="Feature name">
-                <label>Description</label><input id="fBody" placeholder="What it does">
-                <div class="btn-row"><button class="btn-cancel" onclick="closeModal()">Cancel</button><button class="btn-save" onclick="saveFeature()">Save</button></div>
-            \`;
+            document.getElementById('modalContent').innerHTML = '<h2>Add Feature</h2><label>Title</label><input id="fTitle" placeholder="Feature name"><label>Description</label><input id="fBody" placeholder="What it does"><div class="btn-row"><button class="btn-cancel" onclick="closeModal()">Cancel</button><button class="btn-save" onclick="saveFeature()">Save</button></div>';
             document.getElementById('modal').classList.add('active');
         }
 
@@ -206,7 +201,7 @@
             const title = document.getElementById('fTitle').value;
             const body = document.getElementById('fBody').value;
             if (!title) return;
-            await fetch(\`/api/projects/\${currentProjectId}/features?title=\${encodeURIComponent(title)}&body=\${encodeURIComponent(body)}\`, { method: 'POST' });
+            await fetch('/api/projects/' + currentProjectId + '/features?title=' + encodeURIComponent(title) + '&body=' + encodeURIComponent(body), { method: 'POST' });
             closeModal();
             loadFeatures(currentProjectId);
         }
