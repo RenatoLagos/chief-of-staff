@@ -178,3 +178,26 @@ class DailyPlanItemRow(Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
     completed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True))
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class IdeaEvaluationRow(Base):
+    __tablename__ = "idea_evaluations"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    note_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("notes.id"), nullable=False)
+    idea_type: Mapped[str] = mapped_column(String(50), nullable=False, default="other")
+    difficulty_score: Mapped[int | None] = mapped_column(Integer)
+    market_potential: Mapped[str | None] = mapped_column(String(20))
+    estimated_revenue: Mapped[str | None] = mapped_column(Text)
+    competition_level: Mapped[str | None] = mapped_column(String(20))
+    time_to_mvp: Mapped[str | None] = mapped_column(String(100))
+    target_audience: Mapped[str | None] = mapped_column(Text)
+    strengths: Mapped[dict | None] = mapped_column(JSONB)
+    risks: Mapped[dict | None] = mapped_column(JSONB)
+    market_data: Mapped[dict | None] = mapped_column(JSONB)
+    verdict: Mapped[str] = mapped_column(String(20), nullable=False, default="park")
+    full_analysis: Mapped[str | None] = mapped_column(Text)
+    model_used: Mapped[str | None] = mapped_column(String(50))
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
+    )

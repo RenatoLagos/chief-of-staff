@@ -31,11 +31,18 @@ class OpenAILLM:
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": prompt})
 
+        # GPT-5.x models require max_completion_tokens instead of max_tokens
+        token_param = (
+            {"max_completion_tokens": max_tokens}
+            if "gpt-5" in self._model or "o3" in self._model
+            else {"max_tokens": max_tokens}
+        )
+
         response = await self._client.chat.completions.create(
             model=self._model,
             messages=messages,
-            max_tokens=max_tokens,
             temperature=temperature,
+            **token_param,
         )
 
         content = response.choices[0].message.content or ""

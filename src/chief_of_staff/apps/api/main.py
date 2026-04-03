@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from chief_of_staff.apps.api.routes.chat import router as chat_router
 from chief_of_staff.apps.api.routes.health import router as health_router
 from chief_of_staff.apps.api.routes.expenses import router as expenses_router
+from chief_of_staff.apps.api.routes.ideas import router as ideas_router
 from chief_of_staff.apps.api.routes.notes import router as notes_router
 from chief_of_staff.apps.api.routes.planner import router as planner_router
 from chief_of_staff.apps.api.routes.reviews import router as reviews_router
@@ -72,6 +73,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.classifier = ClassifierService(classifier_llm)
         app.state.orchestrator = OrchestratorService(orchestrator_llm)
         app.state.embeddings = OpenAIEmbeddings(api_key=openai_key)
+        app.state.settings = settings
 
         logger.info("app_started", api_port=settings.api_port)
         yield
@@ -88,6 +90,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(notes_router)
     app.include_router(tasks_router)
     app.include_router(expenses_router)
+    app.include_router(ideas_router)
     app.include_router(planner_router)
     app.include_router(reviews_router)
     app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True), name="static")

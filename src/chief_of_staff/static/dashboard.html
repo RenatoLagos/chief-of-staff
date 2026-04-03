@@ -323,6 +323,7 @@
                     <div class="title">${escHtml(n.title)}</div>
                     ${body ? `<div class="body">${escHtml(body)}</div>` : ''}
                     <div class="card-actions">
+                        ${n.note_type === 'idea' ? `<button onclick="evaluateIdea('${n.id}', this)" style="color:var(--accent)">Evaluate</button>` : ''}
                         <button onclick="archiveNote('${n.id}', this)">Archive</button>
                         <button class="del" onclick="deleteNote('${n.id}', this)">Delete</button>
                     </div>
@@ -337,6 +338,72 @@
         }
 
         // --- Filters ---
+        // --- Idea Evaluation ---
+        async function evaluateIdea(noteId, btn) {
+            btn.textContent = 'Evaluating...';
+            btn.disabled = true;
+
+            const res = await fetch(`/api/ideas/${noteId}/evaluate`, { method: 'POST' });
+            const data = await res.json();
+
+            if (data.error) {
+                btn.textContent = 'Error';
+                return;
+            }
+
+            // Show evaluation in modal
+            const modal = document.getElementById('modal');
+            document.getElementById('modalTitle').textContent = `Evaluation: ${data.verdict?.toUpperCase()}`;
+
+            const verdictColor = {pursue:'var(--success)', park:'var(--warning)', pivot:'var(--accent)', kill:'var(--danger)'}[data.verdict] || 'var(--text)';
+
+            let html = `<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px">`;
+            html += `<div style="background:var(--surface2);padding:8px 12px;border-radius:8px"><div style="font-size:24px;font-weight:700;color:${verdictColor}">${data.verdict?.toUpperCase()}</div><div style="font-size:11px;color:var(--text-dim)">Verdict</div></div>`;
+            html += `<div style="background:var(--surface2);padding:8px 12px;border-radius:8px"><div style="font-size:24px;font-weight:700">${data.difficulty}/10</div><div style="font-size:11px;color:var(--text-dim)">Difficulty</div></div>`;
+            html += `<div style="background:var(--surface2);padding:8px 12px;border-radius:8px"><div style="font-size:24px;font-weight:700">${data.market_potential}</div><div style="font-size:11px;color:var(--text-dim)">Market</div></div>`;
+            html += `<div style="background:var(--surface2);padding:8px 12px;border-radius:8px"><div style="font-size:24px;font-weight:700">${data.competition}</div><div style="font-size:11px;color:var(--text-dim)">Competition</div></div>`;
+            html += `</div>`;
+            html += `<div style="font-size:14px;line-height:1.6;color:var(--text-dim)">${escHtml(data.summary)}</div>`;
+            html += `<div style="margin-top:12px;font-size:12px;color:var(--text-dim)"><a href="#" onclick="loadFullEvaluation('${noteId}');return false" style="color:var(--accent)">View full analysis →</a></div>`;
+
+            document.getElementById('modalContent').innerHTML = html;
+            modal.classList.add('active');
+
+            btn.textContent = data.verdict?.toUpperCase();
+            btn.style.color = verdictColor;
+            btn.disabled = false;
+        }
+
+        async function loadFullEvaluation(noteId) {
+            const res = await fetch(`/api/ideas/${noteId}/evaluation`);
+            const data = await res.json();
+            if (!data) return;
+
+            let html = `<div style="font-size:14px;line-height:1.7;white-space:pre-wrap">${escHtml(data.full_analysis || 'No analysis available')}</div>`;
+
+            if (data.strengths && data.strengths.length) {
+                html += `<h3 style="margin-top:16px;font-size:14px;color:var(--success)">Strengths</h3><ul style="font-size:13px;color:var(--text-dim);padding-left:20px">`;
+                data.strengths.forEach(s => html += `<li>${escHtml(s)}</li>`);
+                html += `</ul>`;
+            }
+            if (data.risks && data.risks.length) {
+                html += `<h3 style="margin-top:12px;font-size:14px;color:var(--danger)">Risks</h3><ul style="font-size:13px;color:var(--text-dim);padding-left:20px">`;
+                data.risks.forEach(r => html += `<li>${escHtml(r)}</li>`);
+                html += `</ul>`;
+            }
+            if (data.market_data) {
+                html += `<h3 style="margin-top:12px;font-size:14px;color:var(--accent)">Market Data</h3>`;
+                html += `<div style="font-size:13px;color:var(--text-dim)">`;
+                if (data.market_data.market_size) html += `<div>Market size: ${escHtml(data.market_data.market_size)}</div>`;
+                if (data.market_data.growth_rate) html += `<div>Growth: ${escHtml(data.market_data.growth_rate)}</div>`;
+                if (data.market_data.key_competitors) html += `<div>Competitors: ${data.market_data.key_competitors.map(escHtml).join(', ')}</div>`;
+                if (data.market_data.pricing_benchmark) html += `<div>Pricing: ${escHtml(data.market_data.pricing_benchmark)}</div>`;
+                html += `</div>`;
+            }
+
+            document.getElementById('modalContent').innerHTML = html;
+        }
+
         document.getElementById('filters').addEventListener('click', (e) => {
             if (!e.target.classList.contains('filter-btn')) return;
             document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));

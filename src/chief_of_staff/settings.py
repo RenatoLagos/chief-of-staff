@@ -23,6 +23,12 @@ class Settings(BaseSettings):
     anthropic_api_key: SecretStr = SecretStr("changeme")
     openai_api_key: SecretStr = SecretStr("changeme")
 
+    # Search
+    tavily_api_key: SecretStr = SecretStr("changeme")
+
+    # Evaluator
+    evaluator_model: str = "gpt-5.4"
+
     # Audio
     audio_storage_path: Path = Path("./data/audio")
 
