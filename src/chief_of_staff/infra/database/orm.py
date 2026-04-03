@@ -297,3 +297,26 @@ class ProjectMetricSnapshotRow(Base):
         TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
     )
     source: Mapped[str] = mapped_column(String(20), nullable=False, default="manual")
+
+
+class HealthMetricRow(Base):
+    __tablename__ = "health_metrics"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    metric_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    value: Mapped[Decimal] = mapped_column(Numeric(8, 2), nullable=False)
+    unit: Mapped[str | None] = mapped_column(String(20))
+    recorded_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class HabitCompletionRow(Base):
+    __tablename__ = "habit_completions"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    habit_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("habits.id"), nullable=False)
+    completed_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
+    )
+    notes: Mapped[str | None] = mapped_column(Text)
