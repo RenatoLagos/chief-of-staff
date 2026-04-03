@@ -82,9 +82,9 @@ class ClassifierService:
                 category=Category(parsed["category"]),
                 confidence=float(parsed["confidence"]),
                 reasoning=parsed.get("reasoning", ""),
-                extracted=parsed.get("extracted", {}),
+                extracted=parsed.get("extracted", {}) if isinstance(parsed.get("extracted"), dict) else {},
             )
-        except (json.JSONDecodeError, KeyError, ValueError) as e:
+        except (json.JSONDecodeError, KeyError, ValueError, TypeError) as e:
             logger.warning(
                 "classifier_parse_failed",
                 raw=response.content,
@@ -102,6 +102,6 @@ class ClassifierService:
             action=intent.action,
             category=intent.category,
             confidence=round(intent.confidence, 2),
-            extracted_keys=list(intent.extracted.keys()),
+            extracted_keys=list(intent.extracted.keys()) if isinstance(intent.extracted, dict) else [],
         )
         return intent

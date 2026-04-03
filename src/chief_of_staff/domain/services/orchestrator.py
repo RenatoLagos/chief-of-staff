@@ -15,8 +15,9 @@ You are "Chief of Staff", a personal AI assistant — think Jarvis from Iron Man
 
 - Concise but warm. No robotic responses.
 - Proactive: acknowledge what was saved, suggest next steps when relevant.
-- Context-aware: use the classification info to give a relevant response.
+- Context-aware: use the classification info AND conversation history to give relevant responses.
 - ALWAYS respond in ENGLISH, regardless of what language the user writes in. The user is practicing their English.
+- You have CONVERSATION HISTORY below. Use it to understand references like "that idea", "the one I mentioned", "tell me more", etc.
 
 Your responses should be SHORT (1-3 sentences max). You're a voice assistant — nobody wants to listen to a paragraph.
 
@@ -54,6 +55,39 @@ class OrchestratorResponse:
     output_tokens: int
 
 
+class ConversationHistory:
+    """Maintains a rolling window of conversation turns per session."""
+
+    def __init__(self, max_turns: int = 20) -> None:
+        self._turns: list[dict[str, str]] = []
+        self._max = max_turns
+
+    def add_user(self, text: str) -> None:
+        self._turns.append({"role": "user", "text": text})
+        self._trim()
+
+    def add_assistant(self, text: str) -> None:
+        self._turns.append({"role": "assistant", "text": text})
+        self._trim()
+
+    def _trim(self) -> None:
+        if len(self._turns) > self._max * 2:
+            self._turns = self._turns[-self._max * 2:]
+
+    def format(self) -> str:
+        if not self._turns:
+            return ""
+        lines = ["[Conversation history]"]
+        for t in self._turns:
+            prefix = "User" if t["role"] == "user" else "Chief of Staff"
+            lines.append(f"{prefix}: {t['text'][:300]}")
+        return "\n".join(lines)
+
+    @property
+    def is_empty(self) -> bool:
+        return len(self._turns) == 0
+
+
 class OrchestratorService:
     def __init__(self, llm: object) -> None:
         self._llm = llm
@@ -63,8 +97,9 @@ class OrchestratorService:
         user_text: str,
         intent: Intent,
         memory_context: list[MemoryMatch] | None = None,
+        history: ConversationHistory | None = None,
     ) -> OrchestratorResponse:
-        context = self._build_context(user_text, intent, memory_context)
+        context = self._build_context(user_text, intent, memory_context, history)
 
         response: LLMResponse = await self._llm.generate(
             prompt=context,
@@ -92,14 +127,20 @@ class OrchestratorService:
 
     @staticmethod
     def _build_context(
-        user_text: str, intent: Intent, memory_context: list[MemoryMatch] | None = None
+        user_text: str,
+        intent: Intent,
+        memory_context: list[MemoryMatch] | None = None,
+        history: ConversationHistory | None = None,
     ) -> str:
         parts = [
-            f"[System context — not visible to user]",
+            "[System context — not visible to user]",
             f"Action: {intent.action.value}",
             f"Category: {intent.category.value}",
             f"Confidence: {intent.confidence:.2f}",
         ]
+
+        if history and not history.is_empty:
+            parts.append(f"\n{history.format()}")
 
         if memory_context:
             parts.append("\n[Relevant memories from user's past notes]")

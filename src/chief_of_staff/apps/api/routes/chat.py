@@ -13,8 +13,9 @@ from chief_of_staff.domain.models.message import Channel
 from chief_of_staff.domain.services.classifier import ClassifierService
 from chief_of_staff.domain.services.ingest import IngestService
 from chief_of_staff.domain.services.memory import MemoryService
-from chief_of_staff.domain.services.orchestrator import OrchestratorService
+from chief_of_staff.domain.services.orchestrator import ConversationHistory, OrchestratorService
 from chief_of_staff.domain.services.specialist import SpecialistService
+from chief_of_staff.apps.api.routes.conversations import auto_title, save_message, load_history_from_db
 from chief_of_staff.infra.audio.openai_tts import OpenAITextToSpeech
 from chief_of_staff.infra.audio.whisper import WhisperTranscriber
 from chief_of_staff.infra.database.repositories.unit_of_work import SQLAlchemyUnitOfWork
@@ -24,6 +25,9 @@ from chief_of_staff.infra.storage.filesystem import LocalAudioStore
 logger = structlog.get_logger()
 
 router = APIRouter()
+
+# Shared conversation history for HTTP audio endpoint (single user system)
+_http_history = ConversationHistory(max_turns=20)
 
 
 @router.websocket("/ws/chat")
@@ -38,6 +42,9 @@ async def chat_ws(websocket: WebSocket) -> None:
     classifier: ClassifierService = app.state.classifier
     orchestrator: OrchestratorService = app.state.orchestrator
     embeddings: OpenAIEmbeddings = app.state.embeddings
+    history = ConversationHistory(max_turns=20)
+    conv_id = None
+    is_first_message = True
 
     logger.info("ws_connected", client=websocket.client)
 
@@ -46,6 +53,30 @@ async def chat_ws(websocket: WebSocket) -> None:
             raw = await websocket.receive_text()
             data = json.loads(raw)
             msg_type = data.get("type", "text")
+
+            # Handle conversation management messages
+            if msg_type == "load_conversation":
+                load_id = data.get("conversation_id")
+                if load_id:
+                    import uuid as _uuid
+                    conv_id = _uuid.UUID(load_id)
+                    msgs = await load_history_from_db(session_factory, conv_id)
+                    history = ConversationHistory(max_turns=20)
+                    for m in msgs[-40:]:  # Load last 40 turns
+                        if m["role"] == "user":
+                            history.add_user(m["content"])
+                        else:
+                            history.add_assistant(m["content"])
+                    is_first_message = False
+                    await websocket.send_text(json.dumps({"type": "conversation_loaded", "conversation_id": load_id}))
+                continue
+
+            if msg_type == "new_conversation":
+                conv_id = None
+                history = ConversationHistory(max_turns=20)
+                is_first_message = True
+                await websocket.send_text(json.dumps({"type": "conversation_reset"}))
+                continue
 
             # --- Extract user text ---
             user_text: str | None = None
@@ -158,8 +189,36 @@ async def chat_ws(websocket: WebSocket) -> None:
                     mem_svc = MemoryService(uow=memory_uow, embeddings=embeddings)
                     memory_context = await mem_svc.search(user_text, limit=5)
 
-                # Get Jarvis response (with memory context for queries)
-                result = await orchestrator.respond(user_text, intent, memory_context)
+                # Auto-create conversation if needed
+                if conv_id is None:
+                    from chief_of_staff.domain.models.base import new_id as gen_id
+                    from chief_of_staff.infra.database.orm import ConversationRow
+                    conv_id = gen_id()
+                    uow_conv = SQLAlchemyUnitOfWork(session_factory)
+                    async with uow_conv:
+                        uow_conv._session.add(ConversationRow(id=conv_id))
+                        await uow_conv.commit()
+                    await websocket.send_text(json.dumps({
+                        "type": "conversation_created", "conversation_id": str(conv_id)
+                    }))
+
+                # Get Jarvis response (with conversation history + memory context)
+                history.add_user(user_text)
+                result = await orchestrator.respond(user_text, intent, memory_context, history)
+                history.add_assistant(result.text)
+
+                # Persist to DB
+                await save_message(session_factory, conv_id, "user", user_text)
+                await save_message(session_factory, conv_id, "assistant", result.text)
+
+                # Auto-title after first message
+                if is_first_message:
+                    is_first_message = False
+                    title = await auto_title(session_factory, conv_id, classifier._llm, user_text)
+                    await websocket.send_text(json.dumps({
+                        "type": "conversation_titled", "conversation_id": str(conv_id), "title": title
+                    }))
+
                 await _send_reply(websocket, tts, result.text, event_id_hex)
 
     except WebSocketDisconnect:
@@ -200,7 +259,7 @@ async def _send_reply(
 
 
 @router.post("/api/audio")
-async def upload_audio(request: Request, file: UploadFile) -> dict:
+async def upload_audio(request: Request, file: UploadFile, conversation_id: str | None = None) -> dict:
     """HTTP endpoint for uploading audio — more reliable than WebSocket for large files."""
     app = request.app
     session_factory = app.state.session_factory
@@ -269,8 +328,35 @@ async def upload_audio(request: Request, file: UploadFile) -> dict:
         mem_svc = MemoryService(uow=memory_uow, embeddings=embeddings)
         memory_context = await mem_svc.search(user_text, limit=5)
 
-    # Respond
-    response = await orchestrator.respond(user_text, intent, memory_context)
+    # Respond with conversation history
+    _http_history.add_user(user_text)
+    response = await orchestrator.respond(user_text, intent, memory_context, _http_history)
+    _http_history.add_assistant(response.text)
+
+    # Persist conversation
+    import uuid as _uuid
+    conv_id = None
+    if conversation_id:
+        try:
+            conv_id = _uuid.UUID(conversation_id)
+        except ValueError:
+            pass
+
+    if conv_id is None:
+        from chief_of_staff.domain.models.base import new_id as gen_id
+        from chief_of_staff.infra.database.orm import ConversationRow
+        conv_id = gen_id()
+        uow_conv = SQLAlchemyUnitOfWork(session_factory)
+        async with uow_conv:
+            uow_conv._session.add(ConversationRow(id=conv_id))
+            await uow_conv.commit()
+
+    await save_message(session_factory, conv_id, "user", user_text)
+    await save_message(session_factory, conv_id, "assistant", response.text)
+
+    # Auto-title if new conversation
+    if not conversation_id:
+        await auto_title(session_factory, conv_id, classifier._llm, user_text)
 
     # TTS
     audio_b64 = None
@@ -285,6 +371,7 @@ async def upload_audio(request: Request, file: UploadFile) -> dict:
         "transcript": user_text,
         "message": response.text,
         "audio": audio_b64,
+        "conversation_id": str(conv_id),
         "intent": {
             "action": intent.action.value,
             "category": intent.category.value,

@@ -194,10 +194,56 @@
         .recording-indicator .timer { font-variant-numeric: tabular-nums; }
 
         svg { width: 24px; height: 24px; fill: currentColor; }
+
+        /* Sidebar */
+        .sidebar-toggle {
+            width: 36px; height: 36px; border-radius: 8px; border: none;
+            background: var(--surface2); color: var(--text); cursor: pointer;
+            display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0;
+        }
+        .sidebar {
+            position: fixed; left: -280px; top: 0; bottom: 0; width: 280px;
+            background: var(--surface); z-index: 50; transition: left 0.25s ease;
+            display: flex; flex-direction: column; border-right: 1px solid var(--surface2);
+        }
+        .sidebar.open { left: 0; }
+        .sidebar-backdrop {
+            display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 40;
+        }
+        .sidebar-backdrop.open { display: block; }
+        .sidebar-header {
+            padding: 14px 16px; display: flex; align-items: center; gap: 8px;
+            border-bottom: 1px solid var(--surface2);
+        }
+        .sidebar-header h2 { font-size: 15px; flex: 1; }
+        .new-chat-btn {
+            background: var(--accent); border: none; border-radius: 8px;
+            padding: 6px 12px; color: white; font-size: 12px; cursor: pointer;
+        }
+        .conv-list { flex: 1; overflow-y: auto; padding: 8px; }
+        .conv-item {
+            padding: 10px 12px; border-radius: 8px; cursor: pointer;
+            margin-bottom: 4px; transition: background 0.15s;
+        }
+        .conv-item:hover { background: var(--surface2); }
+        .conv-item.active { background: var(--accent); }
+        .conv-item .conv-title { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .conv-item .conv-date { font-size: 11px; color: var(--text-dim); margin-top: 2px; }
+        .conv-item.active .conv-date { color: rgba(255,255,255,0.6); }
     </style>
 </head>
 <body>
+    <div class="sidebar-backdrop" id="sidebarBackdrop" onclick="toggleSidebar()"></div>
+    <div class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+            <h2>Conversations</h2>
+            <button class="new-chat-btn" onclick="newConversation()">+ New</button>
+        </div>
+        <div class="conv-list" id="convList"></div>
+    </div>
+
     <header>
+        <button class="sidebar-toggle" onclick="toggleSidebar()">☰</button>
         <div class="dot" id="statusDot"></div>
         <h1>Chief of Staff</h1>
         <span class="status" id="statusText">Connecting...</span>
@@ -213,6 +259,7 @@
             <svg viewBox="0 0 24 24" style="width:16px;height:16px;fill:var(--danger)"><circle cx="12" cy="12" r="6"/></svg>
             <span>Recording</span>
             <span class="timer" id="recordTimer">0:00</span>
+            <button onclick="cancelRecording()" style="margin-left:auto;background:none;border:none;color:var(--danger);font-size:18px;cursor:pointer;padding:0 4px;">✕</button>
         </div>
         <textarea id="textInput" rows="1" placeholder="Type a message..."></textarea>
         <button class="btn" id="recordBtn" title="Hold to record">
@@ -238,6 +285,78 @@
         let audioChunks = [];
         let recordingInterval = null;
         let recordStartTime = null;
+        let currentConvId = null;
+
+        // --- Sidebar ---
+        function toggleSidebar() {
+            const sidebar = document.getElementById('sidebar');
+            const backdrop = document.getElementById('sidebarBackdrop');
+            sidebar.classList.toggle('open');
+            backdrop.classList.toggle('open');
+            if (sidebar.classList.contains('open')) {
+                loadConversations();
+            }
+        }
+
+        async function loadConversations() {
+            const res = await fetch('/api/conversations');
+            const convs = await res.json();
+            const el = document.getElementById('convList');
+            if (!convs.length) {
+                el.innerHTML = '<div style="color:var(--text-dim);font-size:13px;padding:12px">No conversations yet.</div>';
+                return;
+            }
+            el.innerHTML = convs.map(c => {
+                const date = new Date(c.updated_at).toLocaleDateString('en', {month:'short', day:'numeric'});
+                const active = c.id === currentConvId ? 'active' : '';
+                return `<div class="conv-item ${active}" onclick="loadConversation('${c.id}')">
+                    <div style="display:flex;align-items:center">
+                        <div class="conv-title" style="flex:1">${c.title || 'Untitled'}</div>
+                        <button onclick="event.stopPropagation();deleteConversation('${c.id}')" style="background:none;border:none;color:var(--text-dim);cursor:pointer;padding:2px 6px;font-size:14px;">✕</button>
+                    </div>
+                    <div class="conv-date">${date} · ${c.message_count} msgs</div>
+                </div>`;
+            }).join('');
+        }
+
+        async function deleteConversation(convId) {
+            await fetch(`/api/conversations/${convId}`, { method: 'DELETE' });
+            if (currentConvId === convId) {
+                currentConvId = null;
+                messagesEl.innerHTML = '';
+            }
+            loadConversations();
+        }
+
+        async function loadConversation(convId) {
+            currentConvId = convId;
+            messagesEl.innerHTML = '';
+
+            // Load messages from API
+            const res = await fetch(`/api/conversations/${convId}`);
+            const data = await res.json();
+
+            for (const m of data.messages) {
+                const sender = m.role === 'user' ? 'user' : 'bot';
+                addMessage(m.content, sender, m.created_at);
+            }
+
+            // Tell WebSocket to load this conversation's context
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ type: 'load_conversation', conversation_id: convId }));
+            }
+
+            toggleSidebar();
+        }
+
+        function newConversation() {
+            currentConvId = null;
+            messagesEl.innerHTML = '';
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ type: 'new_conversation' }));
+            }
+            toggleSidebar();
+        }
 
         // --- WebSocket ---
         function connect() {
@@ -257,6 +376,19 @@
                     return;
                 }
 
+                // Conversation management events
+                if (data.type === 'conversation_created' || data.type === 'conversation_reset') {
+                    currentConvId = data.conversation_id || null;
+                    return;
+                }
+                if (data.type === 'conversation_titled') {
+                    return;
+                }
+                if (data.type === 'conversation_loaded') {
+                    currentConvId = data.conversation_id;
+                    return;
+                }
+
                 // Remove status indicator
                 removeStatus();
 
@@ -266,6 +398,7 @@
                 if (data.audio) {
                     playAudio(data.audio);
                 }
+
             };
 
             ws.onclose = () => {
@@ -375,6 +508,23 @@
             }
         }
 
+        function cancelRecording() {
+            isRecording = false;
+            recordBtn.classList.remove('recording');
+            textInput.style.display = '';
+            recordingIndicator.classList.remove('active');
+            clearInterval(recordingInterval);
+            if (mediaRecorder && (mediaRecorder.state === 'recording' || mediaRecorder.state === 'paused')) {
+                mediaRecorder.onstop = null;
+                mediaRecorder.stop();
+            }
+            if (activeStream) {
+                activeStream.getTracks().forEach(t => t.stop());
+                activeStream = null;
+            }
+            audioChunks = [];
+        }
+
         async function stopAndSend() {
             // Stop UI immediately
             isRecording = false;
@@ -420,7 +570,10 @@
                 const formData = new FormData();
                 formData.append('file', blob, `voice.webm`);
 
-                const res = await fetch('/api/audio', {
+                const audioUrl = currentConvId
+                    ? `/api/audio?conversation_id=${currentConvId}`
+                    : '/api/audio';
+                const res = await fetch(audioUrl, {
                     method: 'POST',
                     body: formData,
                 });
@@ -433,6 +586,11 @@
                 }
 
                 const data = await res.json();
+
+                // Track conversation ID
+                if (data.conversation_id && !currentConvId) {
+                    currentConvId = data.conversation_id;
+                }
 
                 if (data.error) {
                     addMessage(data.error, 'bot');
