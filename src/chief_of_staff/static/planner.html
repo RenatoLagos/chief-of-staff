@@ -3,122 +3,89 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <meta name="theme-color" content="#1a1a2e">
+    <meta name="theme-color" content="#050607">
     <title>Daily Planner — Chief of Staff</title>
+    <link rel="stylesheet" href="/marathon-tokens.css">
+    <link rel="stylesheet" href="/marathon-components.css">
     <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        :root {
-            --bg: #0f0f1a; --surface: #1a1a2e; --surface2: #252540; --surface3: #2f2f50;
-            --accent: #6c63ff; --text: #e8e8f0; --text-dim: #8888aa;
-            --success: #4ade80; --danger: #ef4444; --warning: #fbbf24;
-            --radius: 12px;
-        }
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); min-height: 100dvh; }
+        /* Domain accent colors for plan items */
+        .plan-item[data-domain="main_project"] { border-left-color: var(--accent-lime); }
+        .plan-item[data-domain="secondary_project"] { border-left-color: var(--accent-cyan); }
+        .plan-item[data-domain="personal"] { border-left-color: var(--accent-orange); }
+        .plan-item[data-domain="health"] { border-left-color: var(--accent-green); }
+        .plan-item[data-domain="learning"] { border-left-color: var(--accent-teal); }
 
-        nav { position: sticky; top: 0; z-index: 10; background: var(--surface); border-bottom: 1px solid var(--surface2); padding: 12px 16px; display: flex; align-items: center; gap: 12px; }
-        nav h1 { font-size: 18px; }
-        nav .links { margin-left: auto; display: flex; gap: 12px; }
-        nav a { color: var(--accent); text-decoration: none; font-size: 13px; }
+        .plan-item[data-domain="main_project"] .domain-tag { color: var(--accent-lime); }
+        .plan-item[data-domain="secondary_project"] .domain-tag { color: var(--accent-cyan); }
+        .plan-item[data-domain="personal"] .domain-tag { color: var(--accent-orange); }
+        .plan-item[data-domain="health"] .domain-tag { color: var(--accent-green); }
+        .plan-item[data-domain="learning"] .domain-tag { color: var(--accent-teal); }
 
-        .toolbar { padding: 12px 16px; display: flex; gap: 8px; flex-wrap: wrap; }
-        .tool-btn { background: var(--surface2); border: 1px solid var(--surface3); border-radius: var(--radius); padding: 10px 16px; color: var(--text); font-size: 13px; cursor: pointer; transition: all 0.2s; }
-        .tool-btn:active { transform: scale(0.97); }
-        .tool-btn.primary { background: var(--accent); border-color: var(--accent); color: white; }
-        .tool-btn.primary:disabled { opacity: 0.5; }
+        .plan-item[data-domain="main_project"] .check-btn { border-color: var(--accent-lime); }
+        .plan-item[data-domain="secondary_project"] .check-btn { border-color: var(--accent-cyan); }
+        .plan-item[data-domain="personal"] .check-btn { border-color: var(--accent-orange); }
+        .plan-item[data-domain="health"] .check-btn { border-color: var(--accent-green); }
+        .plan-item[data-domain="learning"] .check-btn { border-color: var(--accent-teal); }
 
-        .summary { padding: 8px 16px; font-size: 14px; color: var(--text-dim); font-style: italic; }
-
-        .domain-stats { display: flex; gap: 6px; padding: 8px 16px; overflow-x: auto; scrollbar-width: none; }
-        .domain-stats::-webkit-scrollbar { display: none; }
-        .domain-chip { font-size: 11px; padding: 4px 10px; border-radius: 12px; background: var(--surface2); color: var(--text-dim); white-space: nowrap; }
-
-        .plan-items { padding: 8px 16px 100px; display: flex; flex-direction: column; gap: 6px; }
-        .plan-item { background: var(--surface); border-radius: var(--radius); padding: 12px 14px; display: flex; align-items: center; gap: 10px; border-left: 3px solid var(--surface3); animation: fadeIn 0.2s ease; }
-        @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
-
-        .plan-item[data-domain="main_project"] { border-left-color: var(--accent); }
-        .plan-item[data-domain="secondary_project"] { border-left-color: #a78bfa; }
-        .plan-item[data-domain="personal"] { border-left-color: var(--warning); }
-        .plan-item[data-domain="health"] { border-left-color: var(--success); }
-        .plan-item[data-domain="learning"] { border-left-color: #38bdf8; }
-
-        .plan-item.done { opacity: 0.4; }
-        .plan-item.done .item-title { text-decoration: line-through; }
-        .plan-item.skipped { opacity: 0.3; }
-
-        .check-btn { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--surface3); background: transparent; cursor: pointer; flex-shrink: 0; display: flex; align-items: center; justify-content: center; color: var(--text-dim); font-size: 14px; }
-        .plan-item.done .check-btn { border-color: var(--success); background: var(--success); color: var(--bg); }
-
-        .item-body { flex: 1; min-width: 0; }
-        .item-title { font-size: 14px; font-weight: 500; }
-        .item-meta { font-size: 11px; color: var(--text-dim); margin-top: 2px; display: flex; gap: 8px; }
-        .item-time { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
-
-        .skip-btn { background: none; border: none; color: var(--text-dim); font-size: 11px; cursor: pointer; padding: 4px 8px; }
-        .skip-btn:hover { color: var(--danger); }
-
-        .empty { text-align: center; color: var(--text-dim); padding: 60px 16px; }
-        .empty .big { font-size: 48px; margin-bottom: 12px; }
-        .loading { text-align: center; color: var(--text-dim); padding: 40px; font-style: italic; }
-
-        /* Habits section */
-        .section-title { font-size: 13px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.5px; padding: 16px 16px 8px; }
-        .habit-list { padding: 0 16px 16px; display: flex; flex-direction: column; gap: 6px; }
-        .habit-item { background: var(--surface); border-radius: var(--radius); padding: 10px 14px; display: flex; align-items: center; gap: 10px; font-size: 14px; }
-        .habit-item .time { font-size: 12px; color: var(--text-dim); margin-left: auto; }
-        .habit-item .del { background: none; border: none; color: var(--text-dim); cursor: pointer; font-size: 12px; }
-        .habit-item .del:hover { color: var(--danger); }
-
-        .add-habit { display: flex; gap: 8px; padding: 0 16px 16px; }
-        .add-habit input { flex: 1; background: var(--surface2); border: none; border-radius: 8px; padding: 8px 12px; color: var(--text); font-size: 14px; outline: none; }
-        .add-habit input::placeholder { color: var(--text-dim); }
-
-        /* Modal */
-        .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 100; align-items: flex-end; justify-content: center; }
-        .modal-overlay.active { display: flex; }
-        .modal { background: var(--surface); border-radius: var(--radius) var(--radius) 0 0; padding: 20px; width: 100%; max-width: 600px; max-height: 80dvh; overflow-y: auto; }
-        .modal h2 { font-size: 18px; margin-bottom: 12px; }
-        .modal .close-btn { background: var(--surface2); border: none; border-radius: 8px; padding: 10px; color: var(--text); width: 100%; margin-top: 16px; font-size: 14px; cursor: pointer; }
-        .backlog-item { padding: 8px 0; border-bottom: 1px solid var(--surface2); font-size: 14px; }
-        .backlog-item .reason { font-size: 12px; color: var(--text-dim); }
+        /* Domain chip accents */
+        .domain-chip[data-domain="main_project"] { color: var(--accent-lime); border-color: rgba(215, 255, 63, 0.3); }
+        .domain-chip[data-domain="secondary_project"] { color: var(--accent-cyan); border-color: rgba(73, 216, 255, 0.3); }
+        .domain-chip[data-domain="personal"] { color: var(--accent-orange); border-color: rgba(255, 138, 61, 0.3); }
+        .domain-chip[data-domain="health"] { color: var(--accent-green); border-color: rgba(123, 255, 106, 0.3); }
+        .domain-chip[data-domain="learning"] { color: var(--accent-teal); border-color: rgba(0, 240, 200, 0.3); }
     </style>
 </head>
 <body>
-    <nav>
-        <h1>Daily Planner</h1>
-        <div class="links">
+    <nav class="m-nav">
+        <span class="m-nav-title">Daily Planner</span>
+        <div class="m-nav-links">
             <a href="/">Chat</a>
+            <a href="/projects.html">Projects</a>
+            <a href="/finance.html">Finance</a>
+            <a href="/fitness.html">Fitness</a>
             <a href="/dashboard.html">Dashboard</a>
         </div>
     </nav>
 
-    <div class="toolbar">
-        <button class="tool-btn primary" id="generateBtn" onclick="generatePlan()">Generate Today's Plan</button>
-        <button class="tool-btn" id="backlogBtn" onclick="showBacklog()" style="display:none">Backlog</button>
+    <!-- Toolbar -->
+    <div style="padding: var(--sp-3) var(--sp-4); display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center;">
+        <span class="m-panel-id" style="margin-right: var(--sp-2);">MOD::PLANNER</span>
+        <button class="m-btn m-btn-primary" id="generateBtn" onclick="generatePlan()">Generate Today's Plan</button>
+        <button class="m-btn" id="backlogBtn" onclick="showBacklog()" style="display:none">Backlog</button>
     </div>
 
-    <div class="summary" id="summary" style="display:none"></div>
-    <div class="domain-stats" id="domainStats"></div>
+    <!-- Summary -->
+    <div class="summary" id="summary" style="display:none; padding: var(--sp-2) var(--sp-4); font-family: var(--font-mono); font-size: 11px; color: var(--text-2); letter-spacing: 0.02em;"></div>
 
-    <div class="plan-items" id="planItems">
-        <div class="empty">
-            <div class="big">📋</div>
-            <div>No plan for today yet.<br>Hit "Generate" to let AI plan your day.</div>
+    <!-- Domain Stats -->
+    <div class="m-scroll-row" id="domainStats"></div>
+
+    <!-- Plan Items -->
+    <div class="plan-items" id="planItems" style="padding: var(--sp-2) var(--sp-4) 100px; display: flex; flex-direction: column; gap: var(--sp-2);">
+        <div class="m-empty">
+            No plan for today yet.<br>Hit "Generate" to let AI plan your day.
         </div>
     </div>
 
-    <div class="section-title">Habits</div>
-    <div class="habit-list" id="habitList"></div>
-    <div class="add-habit">
-        <input type="text" id="habitInput" placeholder="Add habit (e.g. Meditate 15min)">
-        <button class="tool-btn" onclick="addHabit()">Add</button>
+    <!-- Habits Section -->
+    <div class="m-section">
+        <div class="m-section-header">
+            <span class="m-panel-id" style="color: var(--accent-green);">MOD::HABITS</span>
+            <span class="m-section-title">Habits</span>
+        </div>
+    </div>
+    <div class="habit-list" id="habitList" style="padding: 0 var(--sp-4) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-2);"></div>
+    <div class="add-habit" style="display: flex; gap: var(--sp-2); padding: 0 var(--sp-4) var(--sp-4);">
+        <input class="m-input" type="text" id="habitInput" placeholder="Add habit (e.g. Meditate 15min)" style="flex: 1;">
+        <button class="m-btn" onclick="addHabit()">Add</button>
     </div>
 
-    <div class="modal-overlay" id="modal">
-        <div class="modal">
+    <!-- Modal -->
+    <div class="m-modal-overlay" id="modal">
+        <div class="m-modal">
             <h2 id="modalTitle">Backlog</h2>
             <div id="modalContent"></div>
-            <button class="close-btn" onclick="closeModal()">Close</button>
+            <button class="m-btn" onclick="closeModal()" style="width: 100%; margin-top: var(--sp-4);">Close</button>
         </div>
     </div>
 
@@ -145,27 +112,39 @@
                 const statusClass = i.status === 'done' ? 'done' : i.status === 'skipped' ? 'skipped' : '';
                 const checkMark = i.status === 'done' ? '✓' : '';
                 return `
-                    <div class="plan-item ${statusClass}" data-domain="${i.domain}" data-id="${i.id}">
-                        <button class="check-btn" onclick="toggleItem('${i.id}', '${i.status}')">${checkMark}</button>
-                        <div class="item-body">
-                            <div class="item-title">${escHtml(i.title)}</div>
-                            <div class="item-meta">
+                    <div class="plan-item ${statusClass}" data-domain="${i.domain}" data-id="${i.id}" style="background: var(--surface-0); border: 1px solid var(--line-subtle); border-left: 3px solid var(--surface-3); border-radius: var(--r-md); padding: var(--sp-3) var(--sp-3); display: flex; align-items: center; gap: var(--sp-3); animation: m-fadeIn var(--dur-med) var(--ease-sharp);">
+                        <button class="check-btn" onclick="toggleItem('${i.id}', '${i.status}')" style="width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--surface-3); background: transparent; cursor: pointer; flex-shrink: 0; display: flex; align-items: center; justify-content: center; color: transparent; font-size: 12px; transition: all var(--dur-fast) var(--ease-sharp);">${checkMark}</button>
+                        <div class="item-body" style="flex: 1; min-width: 0;">
+                            <div class="item-title" style="font-family: var(--font-ui); font-size: 13px; font-weight: 500; color: var(--text-0);">${escHtml(i.title)}</div>
+                            <div class="item-meta" style="font-family: var(--font-mono); font-size: 10px; color: var(--text-3); margin-top: 2px; display: flex; gap: var(--sp-2); align-items: center; text-transform: uppercase; letter-spacing: 0.04em;">
                                 ${time}
-                                <span>${i.domain}</span>
-                                ${i.priority !== 'normal' ? `<span style="color:${i.priority === 'urgent' ? 'var(--danger)' : 'var(--warning)'}">${i.priority}</span>` : ''}
+                                <span class="domain-tag">${i.domain}</span>
+                                ${i.priority !== 'normal' ? `<span style="color:${i.priority === 'urgent' ? 'var(--accent-red)' : 'var(--accent-orange)'}">${i.priority}</span>` : ''}
                             </div>
                         </div>
-                        ${i.status === 'pending' ? `<button class="skip-btn" onclick="skipItem('${i.id}')">skip</button>` : ''}
+                        ${i.status === 'pending' ? `<button class="skip-btn" onclick="skipItem('${i.id}')" style="background: none; border: none; font-family: var(--font-mono); font-size: 10px; color: var(--text-3); cursor: pointer; padding: var(--sp-1) var(--sp-2); text-transform: uppercase; letter-spacing: 0.06em; transition: color var(--dur-fast);">skip</button>` : ''}
                     </div>
                 `;
             }).join('');
+
+            // Apply done/skipped styles inline for dynamic items
+            el.querySelectorAll('.plan-item.done').forEach(item => {
+                item.style.opacity = '0.35';
+                const cb = item.querySelector('.check-btn');
+                if (cb) { cb.style.borderColor = 'var(--accent-green)'; cb.style.background = 'var(--accent-green)'; cb.style.color = 'var(--bg-0)'; }
+                const title = item.querySelector('.item-title');
+                if (title) title.style.textDecoration = 'line-through';
+            });
+            el.querySelectorAll('.plan-item.skipped').forEach(item => {
+                item.style.opacity = '0.25';
+            });
 
             // Domain stats
             const domains = {};
             items.forEach(i => { domains[i.domain] = (domains[i.domain] || 0) + 1; });
             const statsEl = document.getElementById('domainStats');
             statsEl.innerHTML = Object.entries(domains).map(([d, c]) =>
-                `<span class="domain-chip">${d}: ${c}</span>`
+                `<span class="domain-chip m-badge" data-domain="${d}">${d}: ${c}</span>`
             ).join('');
         }
 
@@ -174,7 +153,7 @@
             btn.disabled = true;
             btn.textContent = 'Generating...';
 
-            document.getElementById('planItems').innerHTML = '<div class="loading">AI is planning your day...</div>';
+            document.getElementById('planItems').innerHTML = '<div class="m-loading">AI is planning your day</div>';
 
             try {
                 const res = await fetch('/api/planner/generate', { method: 'POST' });
@@ -192,7 +171,7 @@
 
                 await loadPlan();
             } catch (e) {
-                document.getElementById('planItems').innerHTML = '<div class="empty">Failed to generate plan. Try again.</div>';
+                document.getElementById('planItems').innerHTML = '<div class="m-empty">Failed to generate plan. Try again.</div>';
             }
 
             btn.disabled = false;
@@ -214,8 +193,8 @@
             const modal = document.getElementById('modal');
             document.getElementById('modalTitle').textContent = 'Backlog (Deprioritized)';
             document.getElementById('modalContent').innerHTML = backlogData.length === 0
-                ? '<div style="color:var(--text-dim)">Nothing in backlog.</div>'
-                : backlogData.map(b => `<div class="backlog-item"><div>${escHtml(b.title)}</div><div class="reason">${escHtml(b.reason || '')}</div></div>`).join('');
+                ? '<div style="color:var(--text-3)">Nothing in backlog.</div>'
+                : backlogData.map(b => `<div class="backlog-item" style="padding: var(--sp-2) 0; border-bottom: 1px solid var(--line-subtle); font-size: 13px;"><div style="color: var(--text-1);">${escHtml(b.title)}</div><div style="font-family: var(--font-mono); font-size: 10px; color: var(--text-3); margin-top: 2px;">${escHtml(b.reason || '')}</div></div>`).join('');
             modal.classList.add('active');
         }
 
@@ -228,17 +207,17 @@
             const habits = await res.json();
             const el = document.getElementById('habitList');
             if (habits.length === 0) {
-                el.innerHTML = '<div style="color:var(--text-dim);font-size:13px;padding:4px 0">No habits yet. Add your daily routines above.</div>';
+                el.innerHTML = '<div style="color:var(--text-3);font-family:var(--font-mono);font-size:11px;padding:var(--sp-1) 0">No habits yet. Add your daily routines above.</div>';
                 return;
             }
             el.innerHTML = habits.map(h => {
                 const time = h.preferred_time || '';
                 const dur = h.duration_minutes ? `${h.duration_minutes}min` : '';
                 const meta = [time, dur, h.category].filter(Boolean).join(' · ');
-                return `<div class="habit-item">
-                    <span>${escHtml(h.title)}</span>
-                    <span class="time">${meta}</span>
-                    <button class="del" onclick="deleteHabit('${h.id}')">✕</button>
+                return `<div class="habit-item" style="background: var(--surface-0); border: 1px solid var(--line-subtle); border-left: 2px solid var(--accent-green); border-radius: var(--r-md); padding: var(--sp-2) var(--sp-3); display: flex; align-items: center; gap: var(--sp-3); font-size: 13px;">
+                    <span style="color: var(--text-1); flex: 1;">${escHtml(h.title)}</span>
+                    <span class="time" style="font-family: var(--font-mono); font-size: 10px; color: var(--text-3);">${meta}</span>
+                    <button class="del" onclick="deleteHabit('${h.id}')" style="background: none; border: none; color: var(--text-3); cursor: pointer; font-size: 12px; transition: color var(--dur-fast);">✕</button>
                 </div>`;
             }).join('');
         }

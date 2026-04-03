@@ -1,0 +1,103 @@
+/* ═══════════════════════════════════════════════════════════
+   MARATHON DESIGN SYSTEM — TOKENS
+   Dense · Tactical · Technical · Layered
+   ═══════════════════════════════════════════════════════════ */
+
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+
+/* ── Reset ── */
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+:root {
+  /* ── Surfaces ── */
+  --bg-0: #050607;
+  --bg-1: #0a0d0f;
+  --bg-2: #101417;
+  --surface-0: #0d1114;
+  --surface-1: #13191d;
+  --surface-2: #182126;
+  --surface-3: #1e2a30;
+
+  /* ── Text ── */
+  --text-0: #f3f7f6;
+  --text-1: #c8d2cf;
+  --text-2: #8b9795;
+  --text-3: #64706d;
+
+  /* ── Lines ── */
+  --line-subtle: rgba(207, 255, 240, 0.08);
+  --line-strong: rgba(207, 255, 240, 0.22);
+
+  /* ── Accents ── */
+  --accent-lime: #d7ff3f;
+  --accent-green: #7bff6a;
+  --accent-teal: #00f0c8;
+  --accent-cyan: #49d8ff;
+  --accent-magenta: #ff4fd8;
+  --accent-red: #ff5a5a;
+  --accent-orange: #ff8a3d;
+
+  /* ── Legacy aliases (backward compat) ── */
+  --bg: var(--bg-1);
+  --surface: var(--surface-0);
+  --surface2: var(--surface-2);
+  --accent: var(--accent-lime);
+  --text: var(--text-0);
+  --text-dim: var(--text-2);
+  --success: var(--accent-green);
+  --danger: var(--accent-red);
+  --warning: var(--accent-orange);
+  --radius: 4px;
+
+  /* ── Typography ── */
+  --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'IBM Plex Mono', 'Courier New', monospace;
+  --font-display: 'Space Grotesk', sans-serif;
+
+  /* ── Spacing ── */
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-8: 32px;
+
+  /* ── Radii ── */
+  --r-sm: 2px; --r-md: 4px; --r-lg: 6px;
+
+  /* ── Motion ── */
+  --ease-sharp: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --dur-fast: 120ms;
+  --dur-med: 200ms;
+  --dur-slow: 320ms;
+}
+
+/* ── Body ── */
+body {
+  font-family: var(--font-ui);
+  background: var(--bg-0);
+  color: var(--text-0);
+  min-height: 100dvh;
+  -webkit-font-smoothing: antialiased;
+  background-image:
+    linear-gradient(var(--line-subtle) 1px, transparent 1px),
+    linear-gradient(90deg, var(--line-subtle) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+/* ── Scrollbar ── */
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: var(--bg-0); }
+::-webkit-scrollbar-thumb { background: var(--surface-3); border-radius: 2px; }
+::-webkit-scrollbar-thumb:hover { background: var(--text-3); }
+
+/* ── Selection ── */
+::selection { background: rgba(215, 255, 63, 0.2); color: var(--text-0); }
+
+/* ── Utility classes ── */
+.m-mono { font-family: var(--font-mono); }
+.m-display { font-family: var(--font-display); }
+.m-uppercase { text-transform: uppercase; letter-spacing: 0.08em; }
+.m-dim { color: var(--text-3); }
+.m-lime { color: var(--accent-lime); }
+.m-teal { color: var(--accent-teal); }
+.m-cyan { color: var(--accent-cyan); }
+.m-red { color: var(--accent-red); }
+.m-green { color: var(--accent-green); }
+.m-orange { color: var(--accent-orange); }
+.m-magenta { color: var(--accent-magenta); }

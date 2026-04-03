@@ -1,5 +1,5 @@
-const CACHE_NAME = 'cos-v1';
-const ASSETS = ['/', '/manifest.json', '/icon-192.svg', '/icon-512.svg'];
+const CACHE_NAME = 'cos-v2';
+const ASSETS = ['/', '/manifest.json', '/icon-192.svg', '/icon-512.svg', '/marathon-tokens.css', '/marathon-components.css', '/marathon-widgets.css'];
 
 self.addEventListener('install', (e) => {
     e.waitUntil(caches.open(CACHE_NAME).then(c => c.addAll(ASSETS)));

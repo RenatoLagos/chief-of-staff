@@ -1,0 +1,112 @@
+/* ═══════════════════════════════════════════════════════════
+   MARATHON DESIGN SYSTEM — WIDGET DASHBOARD
+   Adaptive · Modular · Telemetry Grid
+   ═══════════════════════════════════════════════════════════ */
+
+.m-widget-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  padding-bottom: 40px;
+}
+@media (min-width: 600px) {
+  .m-widget-grid { grid-template-columns: repeat(2, 1fr); }
+}
+@media (min-width: 1000px) {
+  .m-widget-grid { grid-template-columns: repeat(3, 1fr); }
+}
+
+/* ── Widget base ── */
+.m-widget {
+  background: var(--surface-0);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--r-md);
+  overflow: hidden;
+  animation: m-fadeIn var(--dur-med) var(--ease-sharp);
+}
+.m-widget-header {
+  display: flex; align-items: center; gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--line-subtle);
+  background: var(--bg-2);
+}
+.m-widget-id {
+  font-family: var(--font-mono); font-size: 9px;
+  color: var(--text-3); letter-spacing: 0.1em;
+}
+.m-widget-title {
+  font-family: var(--font-display); font-size: 12px;
+  font-weight: 600; color: var(--text-1);
+  text-transform: uppercase; letter-spacing: 0.02em;
+  flex: 1;
+}
+.m-widget-body {
+  padding: var(--sp-3);
+  max-height: 280px;
+  overflow-y: auto;
+}
+.m-widget-footer {
+  padding: var(--sp-2) var(--sp-3);
+  border-top: 1px solid var(--line-subtle);
+  text-align: right;
+}
+.m-widget-link {
+  font-family: var(--font-mono); font-size: 10px;
+  color: var(--text-3); text-decoration: none;
+  text-transform: uppercase; letter-spacing: 0.08em;
+  transition: color var(--dur-fast);
+}
+.m-widget-link:hover { color: var(--accent-teal); }
+
+/* ── Widget accents ── */
+.m-widget-tasks .m-widget-header { border-left: 2px solid var(--accent-orange); }
+.m-widget-habits .m-widget-header { border-left: 2px solid var(--accent-green); }
+.m-widget-expenses .m-widget-header { border-left: 2px solid var(--accent-red); }
+.m-widget-fitness .m-widget-header { border-left: 2px solid var(--accent-teal); }
+.m-widget-projects .m-widget-header { border-left: 2px solid var(--accent-cyan); }
+.m-widget-ideas .m-widget-header { border-left: 2px solid var(--accent-magenta); }
+.m-widget-calendar .m-widget-header { border-left: 2px solid var(--accent-lime); }
+
+.m-widget-tasks .m-widget-id { color: var(--accent-orange); }
+.m-widget-habits .m-widget-id { color: var(--accent-green); }
+.m-widget-expenses .m-widget-id { color: var(--accent-red); }
+.m-widget-fitness .m-widget-id { color: var(--accent-teal); }
+.m-widget-projects .m-widget-id { color: var(--accent-cyan); }
+.m-widget-ideas .m-widget-id { color: var(--accent-magenta); }
+.m-widget-calendar .m-widget-id { color: var(--accent-lime); }
+
+/* ── Widget items ── */
+.m-widget-item {
+  display: flex; align-items: center; gap: var(--sp-2);
+  padding: var(--sp-2) 0;
+  border-bottom: 1px solid var(--line-subtle);
+  font-size: 12px;
+}
+.m-widget-item:last-child { border-bottom: none; }
+.m-widget-item-title { flex: 1; color: var(--text-1); }
+.m-widget-item-meta {
+  font-family: var(--font-mono); font-size: 10px; color: var(--text-3);
+}
+.m-widget-item.done { opacity: 0.35; }
+.m-widget-item.done .m-widget-item-title { text-decoration: line-through; }
+
+/* ── Widget big number ── */
+.m-widget-big {
+  font-family: var(--font-display); font-size: 32px;
+  font-weight: 700; line-height: 1;
+}
+.m-widget-sublabel {
+  font-family: var(--font-mono); font-size: 10px;
+  color: var(--text-3); margin-top: 2px;
+}
+
+/* ── Widget bar chart ── */
+.m-widget-bar {
+  display: flex; align-items: center; gap: var(--sp-2);
+  padding: 3px 0; font-size: 11px;
+}
+.m-widget-bar-label { width: 70px; color: var(--text-3); font-family: var(--font-mono); font-size: 10px; }
+.m-widget-bar-track { flex: 1; height: 3px; background: var(--surface-2); border-radius: 1px; }
+.m-widget-bar-fill { height: 3px; border-radius: 1px; }
+.m-widget-bar-val { width: 55px; text-align: right; font-family: var(--font-mono); font-size: 10px; color: var(--text-2); }

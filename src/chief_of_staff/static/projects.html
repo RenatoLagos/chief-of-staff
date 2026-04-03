@@ -3,89 +3,150 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <meta name="theme-color" content="#1a1a2e">
+    <meta name="theme-color" content="#050607">
     <title>Projects — Chief of Staff</title>
+    <link rel="stylesheet" href="/marathon-tokens.css">
+    <link rel="stylesheet" href="/marathon-components.css">
     <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        :root { --bg: #0f0f1a; --surface: #1a1a2e; --surface2: #252540; --surface3: #2f2f50; --accent: #6c63ff; --text: #e8e8f0; --text-dim: #8888aa; --success: #4ade80; --danger: #ef4444; --warning: #fbbf24; --radius: 12px; }
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); min-height: 100dvh; padding-bottom: 40px; }
-        nav { position: sticky; top: 0; z-index: 10; background: var(--surface); border-bottom: 1px solid var(--surface2); padding: 12px 16px; display: flex; align-items: center; gap: 12px; }
-        nav h1 { font-size: 18px; } nav .links { margin-left: auto; display: flex; gap: 12px; } nav a { color: var(--accent); text-decoration: none; font-size: 13px; }
+        /* ── Page-specific layout ── */
+        .project-list { padding: var(--sp-2) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-2); }
 
-        .project-list { padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
-        .project-card { background: var(--surface); border-radius: var(--radius); padding: 16px; border-left: 3px solid var(--accent); cursor: pointer; }
-        .project-card .top { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-        .project-card .name { font-size: 16px; font-weight: 600; flex: 1; }
-        .status-badge { font-size: 11px; padding: 3px 8px; border-radius: 10px; text-transform: uppercase; letter-spacing: 0.5px; }
-        .status-badge.active { background: rgba(74,222,128,0.15); color: var(--success); }
-        .status-badge.paused { background: rgba(251,191,36,0.15); color: var(--warning); }
-        .status-badge.completed { background: rgba(108,99,255,0.15); color: var(--accent); }
-        .project-card .summary { font-size: 13px; color: var(--text-dim); margin-bottom: 8px; }
-        .project-card .stats { display: flex; gap: 16px; font-size: 12px; color: var(--text-dim); }
+        .project-card { cursor: pointer; }
+        .project-card .top { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-2); }
+        .project-card .name {
+            font-family: var(--font-display); font-size: 14px; font-weight: 600;
+            flex: 1; letter-spacing: -0.01em;
+        }
+        .project-card .summary {
+            font-size: 12px; color: var(--text-2); margin-bottom: var(--sp-2);
+            line-height: 1.4;
+        }
+        .project-card .stats {
+            display: flex; gap: var(--sp-4); align-items: center;
+            font-family: var(--font-mono); font-size: 10px; color: var(--text-3);
+            text-transform: uppercase; letter-spacing: 0.06em;
+        }
+        .project-card .stats .stat-num {
+            font-family: var(--font-display); font-weight: 600; color: var(--text-1);
+        }
 
-        .detail-section { padding: 16px; }
-        .detail-section h2 { font-size: 15px; margin-bottom: 10px; }
+        .inline-action {
+            background: none; border: none; cursor: pointer;
+            font-family: var(--font-mono); font-size: 10px;
+            text-transform: uppercase; letter-spacing: 0.06em;
+            color: var(--text-3); transition: color var(--dur-fast) var(--ease-sharp);
+        }
+        .inline-action:hover { color: var(--text-1); }
+        .inline-action.danger:hover { color: var(--accent-red); }
 
-        .metric-card { background: var(--surface); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 6px; display: flex; align-items: center; gap: 12px; }
+        /* ── Metric cards ── */
+        .metric-card {
+            background: var(--surface-0); border: 1px solid var(--line-subtle);
+            border-radius: var(--r-md); padding: var(--sp-3) var(--sp-4);
+            margin-bottom: var(--sp-2); display: flex; align-items: center; gap: var(--sp-3);
+            transition: border-color var(--dur-fast) var(--ease-sharp);
+        }
+        .metric-card:hover { border-color: var(--line-strong); }
         .metric-card .metric-info { flex: 1; }
-        .metric-card .metric-name { font-size: 13px; color: var(--text-dim); }
-        .metric-card .metric-value { font-size: 22px; font-weight: 700; }
-        .metric-card .metric-target { font-size: 11px; color: var(--text-dim); }
-        .metric-card .actions { display: flex; gap: 6px; }
-        .metric-card .actions button { background: var(--surface2); border: none; border-radius: 6px; padding: 6px 10px; color: var(--text-dim); font-size: 11px; cursor: pointer; }
+        .metric-card .metric-name {
+            font-family: var(--font-mono); font-size: 10px; color: var(--text-3);
+            text-transform: uppercase; letter-spacing: 0.08em;
+        }
+        .metric-card .metric-value {
+            font-family: var(--font-display); font-size: 24px; font-weight: 700;
+            line-height: 1.1; margin-top: 2px;
+        }
+        .metric-card .metric-target {
+            font-family: var(--font-mono); font-size: 10px; color: var(--text-3);
+            margin-top: 2px;
+        }
+        .metric-card .actions { display: flex; gap: var(--sp-2); }
 
-        .add-btn { background: var(--surface2); border: 1px solid var(--surface3); border-radius: var(--radius); padding: 10px 16px; color: var(--accent); font-size: 13px; cursor: pointer; width: 100%; text-align: center; margin-top: 8px; }
+        /* ── Feature items ── */
+        .feature-item {
+            border-left: 2px solid var(--accent-lime);
+            margin-bottom: var(--sp-2);
+        }
+        .feature-item .feature-title {
+            font-size: 13px; font-weight: 500; color: var(--text-0);
+        }
+        .feature-item .feature-body {
+            font-size: 11px; color: var(--text-2); margin-top: var(--sp-1);
+        }
+        .feature-item .feature-meta {
+            font-family: var(--font-mono); font-size: 10px; color: var(--text-3);
+            text-transform: uppercase; letter-spacing: 0.06em; margin-top: var(--sp-1);
+        }
 
-        .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 100; align-items: flex-end; justify-content: center; }
-        .modal-overlay.active { display: flex; }
-        .modal { background: var(--surface); border-radius: var(--radius) var(--radius) 0 0; padding: 20px; width: 100%; max-width: 600px; max-height: 80dvh; overflow-y: auto; }
-        .modal h2 { margin-bottom: 12px; font-size: 16px; }
-        .modal label { display: block; font-size: 13px; color: var(--text-dim); margin-top: 10px; }
-        .modal input, .modal select { width: 100%; background: var(--surface2); border: none; border-radius: 8px; padding: 10px; color: var(--text); font-size: 14px; margin-top: 4px; outline: none; }
-        .modal .btn-row { display: flex; gap: 8px; margin-top: 16px; }
-        .modal .btn-row button { flex: 1; padding: 10px; border-radius: 8px; border: none; font-size: 14px; cursor: pointer; }
-        .modal .btn-save { background: var(--accent); color: white; }
-        .modal .btn-cancel { background: var(--surface2); color: var(--text); }
+        /* ── History rows ── */
+        .history-row {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: var(--sp-2) 0; border-bottom: 1px solid var(--line-subtle);
+        }
+        .history-row .hist-value {
+            font-family: var(--font-display); font-weight: 600; font-size: 14px;
+        }
+        .history-row .hist-date {
+            font-family: var(--font-mono); font-size: 10px; color: var(--text-3);
+        }
 
-        .back-btn { background: none; border: none; color: var(--accent); font-size: 14px; cursor: pointer; }
-        .empty { color: var(--text-dim); font-size: 13px; padding: 40px 16px; text-align: center; }
+        /* ── Back button ── */
+        .back-btn {
+            background: none; border: none; cursor: pointer;
+            font-family: var(--font-mono); font-size: 11px;
+            color: var(--accent-teal); text-transform: uppercase; letter-spacing: 0.06em;
+        }
+        .back-btn:hover { color: var(--accent-lime); }
+
+        /* ── Archived cards ── */
+        .archived-card { opacity: 0.5; border-left: 2px solid var(--text-3); }
+        .archived-card:hover { opacity: 0.7; }
     </style>
 </head>
 <body>
-    <nav>
-        <button class="back-btn" id="backBtn" onclick="showList()" style="display:none">← Back</button>
-        <h1 id="pageTitle">Projects</h1>
-        <div class="links"><a href="/planner.html">Planner</a><a href="/finance.html">Finance</a><a href="/">Chat</a><a href="/dashboard.html">Dashboard</a></div>
+    <nav class="m-nav">
+        <button class="back-btn" id="backBtn" onclick="showList()" style="display:none">&larr; BACK</button>
+        <h1 class="m-nav-title" id="pageTitle">Projects</h1>
+        <div class="m-nav-links">
+            <a href="/">Chat</a>
+            <a href="/planner.html">Planner</a>
+            <a href="/finance.html">Finance</a>
+            <a href="/fitness.html">Fitness</a>
+            <a href="/dashboard.html">Dashboard</a>
+        </div>
     </nav>
 
     <div id="listView">
-        <div class="project-list" id="projectList"><div class="empty">Loading...</div></div>
-        <div class="detail-section" id="archivedSection" style="display:none">
-            <div class="section-header"><h2>Archived</h2></div>
+        <div class="m-meta-strip" style="padding-left:var(--sp-4);padding-right:var(--sp-4)">MOD::PROJECTS</div>
+        <div class="project-list" id="projectList"><div class="m-loading">Loading</div></div>
+        <div class="m-section" id="archivedSection" style="display:none">
+            <div class="m-section-header"><h2 class="m-section-title">Archived</h2></div>
             <div id="archivedList"></div>
         </div>
     </div>
 
     <div id="detailView" style="display:none">
-        <div class="detail-section">
-            <h2>Features / Notes</h2>
+        <div class="m-section">
+            <div class="m-meta-strip">MOD::FEATURES</div>
+            <div class="m-section-header"><h2 class="m-section-title">Features / Notes</h2></div>
             <div id="featureList"></div>
         </div>
-        <div class="detail-section">
-            <h2>KPI Metrics</h2>
+        <div class="m-section">
+            <div class="m-meta-strip">MOD::METRICS</div>
+            <div class="m-section-header"><h2 class="m-section-title">KPI Metrics</h2></div>
             <div id="metricsList"></div>
-            <button class="add-btn" onclick="showAddMetric()">+ Add Metric</button>
+            <button class="m-btn" style="width:100%;margin-top:var(--sp-2)" onclick="showAddMetric()">+ Add Metric</button>
         </div>
     </div>
 
-    <div class="modal-overlay" id="modal">
-        <div class="modal" id="modalContent"></div>
+    <div class="m-modal-overlay" id="modal">
+        <div class="m-modal" id="modalContent"></div>
     </div>
 
     <script>
         let currentProjectId = null;
         function escHtml(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
-        const fmt = (n) => n != null ? n.toLocaleString('en', {minimumFractionDigits: 0, maximumFractionDigits: 2}) : '—';
+        const fmt = (n) => n != null ? n.toLocaleString('en', {minimumFractionDigits: 0, maximumFractionDigits: 2}) : '\u2014';
         function closeModal() { document.getElementById('modal').classList.remove('active'); }
         document.getElementById('modal').addEventListener('click', e => { if (e.target === e.currentTarget) closeModal(); });
 
@@ -95,21 +156,22 @@
             const projects = await res.json();
             const el = document.getElementById('projectList');
             if (!projects.length) {
-                el.innerHTML = '<div class="empty">No projects yet. Tell your Chief of Staff about a project or promote an idea.</div>';
+                el.innerHTML = '<div class="m-empty">No projects yet. Tell your Chief of Staff about a project or promote an idea.</div>';
                 return;
             }
+            const badgeMap = { active: 'm-badge-green', paused: 'm-badge-orange', completed: 'm-badge-teal', archived: 'm-badge-cyan' };
             el.innerHTML = projects.map(p => `
-                <div class="project-card" onclick="openProject('${p.id}')">
+                <div class="m-panel m-panel-accent-lime project-card" onclick="openProject('${p.id}')">
                     <div class="top">
                         <span class="name">${escHtml(p.project_name)}</span>
-                        <span class="status-badge ${p.project_status}">${p.project_status}</span>
+                        <span class="m-badge ${badgeMap[p.project_status] || ''}">${p.project_status}</span>
                     </div>
                     ${p.summary ? `<div class="summary">${escHtml(p.summary).substring(0, 150)}</div>` : ''}
                     <div class="stats">
-                        <span>Tasks: ${p.task_count}</span>
-                        <span>Expenses: $${fmt(p.expense_total)}</span>
-                        <button onclick="event.stopPropagation();archiveProject('${p.id}')" style="margin-left:auto;background:none;border:none;color:var(--text-dim);cursor:pointer;font-size:12px;">Archive</button>
-                        <button onclick="event.stopPropagation();deleteProject('${p.id}')" style="background:none;border:none;color:var(--text-dim);cursor:pointer;font-size:12px;">Delete</button>
+                        <span>Tasks <span class="stat-num">${p.task_count}</span></span>
+                        <span>Expenses <span class="stat-num">$${fmt(p.expense_total)}</span></span>
+                        <button class="inline-action" onclick="event.stopPropagation();archiveProject('${p.id}')" style="margin-left:auto">Archive</button>
+                        <button class="inline-action danger" onclick="event.stopPropagation();deleteProject('${p.id}')">Delete</button>
                     </div>
                 </div>
             `).join('');
@@ -122,10 +184,10 @@
             if (archived.length > 0) {
                 aSection.style.display = '';
                 aEl.innerHTML = archived.map(p => `
-                    <div class="project-card" style="opacity:0.6;border-left-color:var(--text-dim)">
+                    <div class="m-panel archived-card">
                         <div class="top">
                             <span class="name">${escHtml(p.project_name)}</span>
-                            <button onclick="restoreProject('${p.id}')" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:12px;">Restore</button>
+                            <button class="inline-action" onclick="restoreProject('${p.id}')" style="color:var(--accent-teal)">Restore</button>
                         </div>
                     </div>
                 `).join('');
@@ -178,22 +240,22 @@
             const features = await res.json();
             const el = document.getElementById('featureList');
             if (!features.length) {
-                el.innerHTML = '<div style="color:var(--text-dim);font-size:13px">No features linked. Add via the + button below.</div>';
+                el.innerHTML = '<div style="color:var(--text-3);font-family:var(--font-mono);font-size:11px">No features linked. Add via the + button below.</div>';
             } else {
                 el.innerHTML = features.map(f => {
                     const date = new Date(f.created_at).toLocaleDateString('en', {month:'short', day:'numeric'});
-                    return `<div style="background:var(--surface);border-radius:var(--radius);padding:10px 14px;margin-bottom:6px;border-left:3px solid var(--accent)">
-                        <div style="font-size:14px;font-weight:500">${escHtml(f.title)}</div>
-                        <div style="font-size:12px;color:var(--text-dim);margin-top:4px">${escHtml(f.body)}</div>
-                        <div style="font-size:11px;color:var(--text-dim);margin-top:4px">${f.note_type} · ${date}</div>
+                    return `<div class="m-panel feature-item">
+                        <div class="feature-title">${escHtml(f.title)}</div>
+                        <div class="feature-body">${escHtml(f.body)}</div>
+                        <div class="feature-meta">${f.note_type} &middot; ${date}</div>
                     </div>`;
                 }).join('');
             }
-            el.innerHTML += '<button class="add-btn" onclick="showAddFeature()">+ Add Feature</button>';
+            el.innerHTML += '<button class="m-btn" style="width:100%;margin-top:var(--sp-2)" onclick="showAddFeature()">+ Add Feature</button>';
         }
 
         function showAddFeature() {
-            document.getElementById('modalContent').innerHTML = '<h2>Add Feature</h2><label>Title</label><input id="fTitle" placeholder="Feature name"><label>Description</label><input id="fBody" placeholder="What it does"><div class="btn-row"><button class="btn-cancel" onclick="closeModal()">Cancel</button><button class="btn-save" onclick="saveFeature()">Save</button></div>';
+            document.getElementById('modalContent').innerHTML = '<h2>Add Feature</h2><label>Title</label><input class="m-input" id="fTitle" placeholder="Feature name"><label>Description</label><input class="m-input" id="fBody" placeholder="What it does"><div class="m-btn-row"><button class="m-btn" onclick="closeModal()">Cancel</button><button class="m-btn m-btn-primary" onclick="saveFeature()">Save</button></div>';
             document.getElementById('modal').classList.add('active');
         }
 
@@ -209,21 +271,21 @@
         function renderMetrics(metrics) {
             const el = document.getElementById('metricsList');
             if (!metrics.length) {
-                el.innerHTML = '<div style="color:var(--text-dim);font-size:13px;padding:8px 0">No metrics configured. Add KPIs to track.</div>';
+                el.innerHTML = '<div style="color:var(--text-3);font-family:var(--font-mono);font-size:11px;padding:var(--sp-2) 0">No metrics configured. Add KPIs to track.</div>';
                 return;
             }
             el.innerHTML = metrics.map(m => {
                 const pct = m.target_value && m.latest_value ? Math.min((m.latest_value / m.target_value) * 100, 100).toFixed(0) : null;
-                const color = pct && pct >= 100 ? 'var(--success)' : pct && pct >= 50 ? 'var(--warning)' : 'var(--accent)';
+                const color = pct && pct >= 100 ? 'var(--accent-green)' : pct && pct >= 50 ? 'var(--accent-orange)' : 'var(--accent-lime)';
                 return `<div class="metric-card">
                     <div class="metric-info">
                         <div class="metric-name">${escHtml(m.metric_name)} ${m.unit ? '(' + m.unit + ')' : ''}</div>
-                        <div class="metric-value" style="color:${color}">${m.latest_value != null ? fmt(m.latest_value) : '—'}</div>
+                        <div class="metric-value" style="color:${color}">${m.latest_value != null ? fmt(m.latest_value) : '\u2014'}</div>
                         ${m.target_value ? `<div class="metric-target">Target: ${fmt(m.target_value)} ${pct ? '(' + pct + '%)' : ''}</div>` : ''}
                     </div>
                     <div class="actions">
-                        <button onclick="addSnapshot('${m.id}')">+ Record</button>
-                        <button onclick="viewHistory('${m.id}', '${escHtml(m.metric_name)}')">History</button>
+                        <button class="m-btn m-btn-sm" onclick="addSnapshot('${m.id}')">+ Record</button>
+                        <button class="m-btn m-btn-sm" onclick="viewHistory('${m.id}', '${escHtml(m.metric_name)}')">History</button>
                     </div>
                 </div>`;
             }).join('');
@@ -234,14 +296,14 @@
             document.getElementById('modalContent').innerHTML = `
                 <h2>Add KPI Metric</h2>
                 <label>Metric Name</label>
-                <input id="mName" placeholder="e.g. MRR, Users, Revenue">
+                <input class="m-input" id="mName" placeholder="e.g. MRR, Users, Revenue">
                 <label>Type</label>
-                <select id="mType"><option value="currency">Currency ($)</option><option value="count">Count</option><option value="percentage">Percentage</option></select>
+                <select class="m-select" id="mType"><option value="currency">Currency ($)</option><option value="count">Count</option><option value="percentage">Percentage</option></select>
                 <label>Target Value (optional)</label>
-                <input id="mTarget" type="number" step="0.01" placeholder="e.g. 10000">
+                <input class="m-input" id="mTarget" type="number" step="0.01" placeholder="e.g. 10000">
                 <label>Unit (optional)</label>
-                <input id="mUnit" placeholder="e.g. USD, users, %">
-                <div class="btn-row"><button class="btn-cancel" onclick="closeModal()">Cancel</button><button class="btn-save" onclick="saveMetric()">Save</button></div>
+                <input class="m-input" id="mUnit" placeholder="e.g. USD, users, %">
+                <div class="m-btn-row"><button class="m-btn" onclick="closeModal()">Cancel</button><button class="m-btn m-btn-primary" onclick="saveMetric()">Save</button></div>
             `;
             document.getElementById('modal').classList.add('active');
         }
@@ -275,19 +337,19 @@
             const res = await fetch(`/api/projects/${currentProjectId}/metrics/${configId}/history`);
             const snaps = await res.json();
 
-            let html = `<h2>${escHtml(name)} — History</h2>`;
+            let html = `<h2>${escHtml(name)} \u2014 History</h2>`;
             if (!snaps.length) {
-                html += '<div style="color:var(--text-dim);padding:12px 0">No data points yet.</div>';
+                html += '<div style="color:var(--text-3);font-family:var(--font-mono);font-size:11px;padding:var(--sp-3) 0">No data points yet.</div>';
             } else {
                 html += snaps.map(s => {
                     const date = new Date(s.recorded_at).toLocaleDateString('en', {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'});
-                    return `<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--surface2)">
-                        <span style="font-weight:600">${fmt(s.value)}</span>
-                        <span style="font-size:12px;color:var(--text-dim)">${date}</span>
+                    return `<div class="history-row">
+                        <span class="hist-value">${fmt(s.value)}</span>
+                        <span class="hist-date">${date}</span>
                     </div>`;
                 }).join('');
             }
-            html += `<div class="btn-row"><button class="btn-cancel" onclick="closeModal()">Close</button></div>`;
+            html += `<div class="m-btn-row"><button class="m-btn" onclick="closeModal()">Close</button></div>`;
 
             document.getElementById('modalContent').innerHTML = html;
             document.getElementById('modal').classList.add('active');

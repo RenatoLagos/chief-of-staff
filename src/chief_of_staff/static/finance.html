@@ -3,84 +3,80 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <meta name="theme-color" content="#1a1a2e">
+    <meta name="theme-color" content="#050607">
     <title>Finance — Chief of Staff</title>
+    <link rel="stylesheet" href="/marathon-tokens.css">
+    <link rel="stylesheet" href="/marathon-components.css">
     <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        :root { --bg: #0f0f1a; --surface: #1a1a2e; --surface2: #252540; --surface3: #2f2f50; --accent: #6c63ff; --text: #e8e8f0; --text-dim: #8888aa; --success: #4ade80; --danger: #ef4444; --warning: #fbbf24; --radius: 12px; }
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); min-height: 100dvh; padding-bottom: 40px; }
-        nav { position: sticky; top: 0; z-index: 10; background: var(--surface); border-bottom: 1px solid var(--surface2); padding: 12px 16px; display: flex; align-items: center; gap: 12px; }
-        nav h1 { font-size: 18px; } nav .links { margin-left: auto; display: flex; gap: 12px; } nav a { color: var(--accent); text-decoration: none; font-size: 13px; }
+        /* ── Page-specific: Finance ── */
+        body { padding-bottom: 40px; }
 
-        .overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; padding: 12px 16px; }
-        .ov-card { background: var(--surface); border-radius: var(--radius); padding: 14px; text-align: center; }
-        .ov-card .num { font-size: 22px; font-weight: 700; }
-        .ov-card .num.green { color: var(--success); } .ov-card .num.red { color: var(--danger); } .ov-card .num.blue { color: var(--accent); } .ov-card .num.yellow { color: var(--warning); }
-        .ov-card .label { font-size: 11px; color: var(--text-dim); margin-top: 2px; text-transform: uppercase; letter-spacing: 0.5px; }
+        .fin-exp-bars { display: flex; flex-direction: column; gap: var(--sp-2); }
+        .fin-exp-row { display: flex; align-items: center; gap: var(--sp-2); font-size: 12px; }
+        .fin-exp-row .fin-cat { width: 80px; font-family: var(--font-mono); font-size: 10px; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.06em; }
+        .fin-exp-row .fin-bar-bg { flex: 1; height: 4px; background: var(--surface-2); border-radius: 2px; }
+        .fin-exp-row .fin-bar-fill { height: 4px; background: var(--accent-teal); border-radius: 2px; }
+        .fin-exp-row .fin-val { width: 80px; text-align: right; font-family: var(--font-mono); font-size: 11px; font-weight: 600; color: var(--text-1); }
 
-        .section { padding: 16px; }
-        .section-header { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
-        .section-header h2 { font-size: 15px; }
-        .section-header button { margin-left: auto; background: var(--surface2); border: 1px solid var(--surface3); border-radius: 8px; padding: 6px 12px; color: var(--accent); font-size: 12px; cursor: pointer; }
+        .fin-card { background: var(--surface-0); border: 1px solid var(--line-subtle); border-radius: var(--r-md); padding: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-2); transition: border-color var(--dur-fast) var(--ease-sharp); }
+        .fin-card:hover { border-color: var(--line-strong); }
+        .fin-card .fin-top { display: flex; justify-content: space-between; align-items: center; }
+        .fin-card .fin-name { font-family: var(--font-display); font-size: 13px; font-weight: 600; }
+        .fin-card .fin-amount { font-family: var(--font-display); font-size: 16px; font-weight: 700; }
+        .fin-card .fin-meta { font-family: var(--font-mono); font-size: 10px; color: var(--text-3); margin-top: var(--sp-1); letter-spacing: 0.04em; }
+        .fin-card .fin-actions { display: flex; gap: var(--sp-2); margin-top: var(--sp-2); }
 
-        .card { background: var(--surface); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 6px; }
-        .card .top { display: flex; justify-content: space-between; align-items: center; }
-        .card .name { font-size: 14px; font-weight: 500; }
-        .card .amount { font-size: 16px; font-weight: 700; }
-        .card .meta { font-size: 12px; color: var(--text-dim); margin-top: 4px; }
-        .card .actions { display: flex; gap: 6px; margin-top: 8px; }
-        .card .actions button { background: var(--surface2); border: none; border-radius: 6px; padding: 4px 10px; color: var(--text-dim); font-size: 11px; cursor: pointer; }
-        .card .actions button:hover { color: var(--text); }
-        .card .actions .del:hover { color: var(--danger); }
-
-        .progress-bar { height: 6px; background: var(--surface2); border-radius: 3px; margin-top: 8px; }
-        .progress-fill { height: 6px; border-radius: 3px; transition: width 0.3s; }
-
-        .expense-bars { display: flex; flex-direction: column; gap: 6px; }
-        .exp-bar { display: flex; align-items: center; gap: 8px; font-size: 13px; }
-        .exp-bar .bar-bg { flex: 1; height: 8px; background: var(--surface2); border-radius: 4px; }
-        .exp-bar .bar-fill { height: 8px; background: var(--accent); border-radius: 4px; }
-        .exp-bar .cat { width: 80px; color: var(--text-dim); }
-        .exp-bar .val { width: 70px; text-align: right; font-weight: 600; }
-
-        .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 100; align-items: flex-end; justify-content: center; }
-        .modal-overlay.active { display: flex; }
-        .modal { background: var(--surface); border-radius: var(--radius) var(--radius) 0 0; padding: 20px; width: 100%; max-width: 600px; max-height: 80dvh; overflow-y: auto; }
-        .modal h2 { margin-bottom: 12px; font-size: 16px; }
-        .modal label { display: block; font-size: 13px; color: var(--text-dim); margin-top: 10px; }
-        .modal input { width: 100%; background: var(--surface2); border: none; border-radius: 8px; padding: 10px; color: var(--text); font-size: 14px; margin-top: 4px; outline: none; }
-        .modal .btn-row { display: flex; gap: 8px; margin-top: 16px; }
-        .modal .btn-row button { flex: 1; padding: 10px; border-radius: 8px; border: none; font-size: 14px; cursor: pointer; }
-        .modal .btn-save { background: var(--accent); color: white; }
-        .modal .btn-cancel { background: var(--surface2); color: var(--text); }
-        .empty { color: var(--text-dim); font-size: 13px; padding: 8px 0; }
+        .m-empty { font-family: var(--font-mono); font-size: 11px; color: var(--text-3); padding: var(--sp-2) 0; }
     </style>
 </head>
 <body>
-    <nav>
-        <h1>Finance</h1>
-        <div class="links"><a href="/planner.html">Planner</a><a href="/">Chat</a><a href="/dashboard.html">Dashboard</a></div>
+    <!-- MOD::NAV -->
+    <nav class="m-nav">
+        <span class="m-nav-title">Finance</span>
+        <div class="m-nav-links">
+            <a href="/">Chat</a>
+            <a href="/planner.html">Planner</a>
+            <a href="/projects.html">Projects</a>
+            <a href="/fitness.html">Fitness</a>
+            <a href="/dashboard.html">Dashboard</a>
+        </div>
     </nav>
 
-    <div class="overview" id="overview"></div>
+    <!-- MOD::FINANCE -->
+    <div class="m-grid m-grid-auto" id="overview" style="padding: var(--sp-3) var(--sp-4);"></div>
 
-    <div class="section">
-        <div class="section-header"><h2>Expenses by Category</h2></div>
-        <div class="expense-bars" id="expenseBars"></div>
+    <!-- MOD::EXPENSES -->
+    <div class="m-section">
+        <div class="m-section-header">
+            <span class="m-panel-id">MOD::EXPENSES</span>
+            <h2 class="m-section-title">Expenses by Category</h2>
+        </div>
+        <div class="fin-exp-bars" id="expenseBars"></div>
     </div>
 
-    <div class="section">
-        <div class="section-header"><h2>Debts</h2><button onclick="showAddDebt()">+ Add</button></div>
+    <!-- MOD::DEBTS -->
+    <div class="m-section">
+        <div class="m-section-header">
+            <span class="m-panel-id">MOD::DEBTS</span>
+            <h2 class="m-section-title">Debts</h2>
+            <button class="m-btn m-btn-sm" style="margin-left:auto" onclick="showAddDebt()">+ Add</button>
+        </div>
         <div id="debtList"></div>
     </div>
 
-    <div class="section">
-        <div class="section-header"><h2>Investments</h2><button onclick="showAddInvestment()">+ Add</button></div>
+    <!-- MOD::INVESTMENTS -->
+    <div class="m-section">
+        <div class="m-section-header">
+            <span class="m-panel-id">MOD::INVESTMENTS</span>
+            <h2 class="m-section-title">Investments</h2>
+            <button class="m-btn m-btn-sm" style="margin-left:auto" onclick="showAddInvestment()">+ Add</button>
+        </div>
         <div id="investmentList"></div>
     </div>
 
-    <div class="modal-overlay" id="modal">
-        <div class="modal" id="modalContent"></div>
+    <!-- Modal -->
+    <div class="m-modal-overlay" id="modal">
+        <div class="m-modal" id="modalContent"></div>
     </div>
 
     <script>
@@ -95,13 +91,13 @@
             const d = await res.json();
             const el = document.getElementById('overview');
             el.innerHTML = `
-                <div class="ov-card"><div class="num red">$${fmt(d.total_expenses)}</div><div class="label">Total Expenses</div></div>
-                <div class="ov-card"><div class="num yellow">$${fmt(d.total_debt_remaining)}</div><div class="label">Debt Remaining</div></div>
-                <div class="ov-card"><div class="num red">$${fmt(d.monthly_debt_payments)}</div><div class="label">Monthly Payments</div></div>
-                <div class="ov-card"><div class="num blue">$${fmt(d.total_invested)}</div><div class="label">Invested</div></div>
-                <div class="ov-card"><div class="num green">$${fmt(d.total_investment_value)}</div><div class="label">Portfolio Value</div></div>
-                <div class="ov-card"><div class="num ${d.investment_roi_percent >= 0 ? 'green' : 'red'}">${d.investment_roi_percent}%</div><div class="label">ROI</div></div>
-                <div class="ov-card"><div class="num ${d.net_worth_estimate >= 0 ? 'green' : 'red'}">$${fmt(d.net_worth_estimate)}</div><div class="label">Net Worth Est.</div></div>
+                <div class="m-stat"><div class="m-stat-value m-red">$${fmt(d.total_expenses)}</div><div class="m-stat-label">Total Expenses</div></div>
+                <div class="m-stat"><div class="m-stat-value m-orange">$${fmt(d.total_debt_remaining)}</div><div class="m-stat-label">Debt Remaining</div></div>
+                <div class="m-stat"><div class="m-stat-value m-red">$${fmt(d.monthly_debt_payments)}</div><div class="m-stat-label">Monthly Payments</div></div>
+                <div class="m-stat"><div class="m-stat-value m-lime">$${fmt(d.total_invested)}</div><div class="m-stat-label">Invested</div></div>
+                <div class="m-stat"><div class="m-stat-value m-green">$${fmt(d.total_investment_value)}</div><div class="m-stat-label">Portfolio Value</div></div>
+                <div class="m-stat"><div class="m-stat-value ${d.investment_roi_percent >= 0 ? 'm-green' : 'm-red'}">${d.investment_roi_percent}%</div><div class="m-stat-label">ROI</div></div>
+                <div class="m-stat"><div class="m-stat-value ${d.net_worth_estimate >= 0 ? 'm-green' : 'm-red'}">$${fmt(d.net_worth_estimate)}</div><div class="m-stat-label">Net Worth Est.</div></div>
             `;
 
             // Expense bars
@@ -109,7 +105,7 @@
             const maxExp = Math.max(...Object.values(d.expenses_by_category), 1);
             barsEl.innerHTML = Object.entries(d.expenses_by_category).sort((a,b) => b[1]-a[1]).map(([cat, amount]) => {
                 const pct = (amount / maxExp * 100).toFixed(0);
-                return `<div class="exp-bar"><span class="cat">${cat}</span><div class="bar-bg"><div class="bar-fill" style="width:${pct}%"></div></div><span class="val">$${fmt(amount)}</span></div>`;
+                return `<div class="fin-exp-row"><span class="fin-cat">${cat}</span><div class="fin-bar-bg"><div class="fin-bar-fill" style="width:${pct}%"></div></div><span class="fin-val">$${fmt(amount)}</span></div>`;
             }).join('');
         }
 
@@ -118,17 +114,17 @@
             const res = await fetch('/api/finance/debts');
             const debts = await res.json();
             const el = document.getElementById('debtList');
-            if (!debts.length) { el.innerHTML = '<div class="empty">No debts tracked.</div>'; return; }
+            if (!debts.length) { el.innerHTML = '<div class="m-empty">No debts tracked.</div>'; return; }
             el.innerHTML = debts.map(d => {
                 const paidPct = ((d.total_amount - d.remaining_amount) / d.total_amount * 100).toFixed(0);
-                const color = d.remaining_amount > d.total_amount * 0.5 ? 'var(--danger)' : 'var(--warning)';
-                return `<div class="card">
-                    <div class="top"><span class="name">${escHtml(d.creditor)}</span><span class="amount" style="color:var(--danger)">$${fmt(d.remaining_amount)}</span></div>
-                    <div class="meta">Total: $${fmt(d.total_amount)} · ${d.monthly_payment ? '$'+fmt(d.monthly_payment)+'/mo' : 'No monthly'} ${d.interest_rate ? '· '+d.interest_rate+'% APR' : ''} ${d.due_day ? '· Due day '+d.due_day : ''}</div>
-                    <div class="progress-bar"><div class="progress-fill" style="width:${paidPct}%;background:${color}"></div></div>
-                    <div class="actions">
-                        <button onclick="recordPayment('${d.id}')">Record Payment</button>
-                        <button class="del" onclick="deleteDebt('${d.id}')">Delete</button>
+                const color = d.remaining_amount > d.total_amount * 0.5 ? 'var(--accent-red)' : 'var(--accent-orange)';
+                return `<div class="fin-card">
+                    <div class="fin-top"><span class="fin-name">${escHtml(d.creditor)}</span><span class="fin-amount" style="color:var(--accent-red)">$${fmt(d.remaining_amount)}</span></div>
+                    <div class="fin-meta">Total: $${fmt(d.total_amount)} · ${d.monthly_payment ? '$'+fmt(d.monthly_payment)+'/mo' : 'No monthly'} ${d.interest_rate ? '· '+d.interest_rate+'% APR' : ''} ${d.due_day ? '· Due day '+d.due_day : ''}</div>
+                    <div class="m-progress" style="margin-top:var(--sp-2)"><div class="m-progress-fill" style="width:${paidPct}%;background:${color}"></div></div>
+                    <div class="fin-actions">
+                        <button class="m-btn m-btn-sm" onclick="recordPayment('${d.id}')">Record Payment</button>
+                        <button class="m-btn m-btn-sm m-btn-danger" onclick="deleteDebt('${d.id}')">Delete</button>
                     </div>
                 </div>`;
             }).join('');
@@ -137,13 +133,13 @@
         function showAddDebt() {
             document.getElementById('modalContent').innerHTML = `
                 <h2>Add Debt</h2>
-                <label>Creditor</label><input id="dCreditor" placeholder="Bank, person, etc.">
-                <label>Total Amount</label><input id="dTotal" type="number" step="0.01">
-                <label>Remaining</label><input id="dRemaining" type="number" step="0.01">
-                <label>Monthly Payment</label><input id="dMonthly" type="number" step="0.01">
-                <label>Interest Rate (%)</label><input id="dRate" type="number" step="0.01">
-                <label>Due Day (1-31)</label><input id="dDay" type="number">
-                <div class="btn-row"><button class="btn-cancel" onclick="closeModal()">Cancel</button><button class="btn-save" onclick="saveDebt()">Save</button></div>
+                <label>Creditor</label><input class="m-input" id="dCreditor" placeholder="Bank, person, etc.">
+                <label>Total Amount</label><input class="m-input" id="dTotal" type="number" step="0.01">
+                <label>Remaining</label><input class="m-input" id="dRemaining" type="number" step="0.01">
+                <label>Monthly Payment</label><input class="m-input" id="dMonthly" type="number" step="0.01">
+                <label>Interest Rate (%)</label><input class="m-input" id="dRate" type="number" step="0.01">
+                <label>Due Day (1-31)</label><input class="m-input" id="dDay" type="number">
+                <div class="m-btn-row"><button class="m-btn" onclick="closeModal()">Cancel</button><button class="m-btn m-btn-primary" onclick="saveDebt()">Save</button></div>
             `;
             document.getElementById('modal').classList.add('active');
         }
@@ -178,16 +174,16 @@
             const res = await fetch('/api/finance/investments');
             const invs = await res.json();
             const el = document.getElementById('investmentList');
-            if (!invs.length) { el.innerHTML = '<div class="empty">No investments tracked.</div>'; return; }
+            if (!invs.length) { el.innerHTML = '<div class="m-empty">No investments tracked.</div>'; return; }
             el.innerHTML = invs.map(i => {
-                const roiColor = i.roi_percent >= 0 ? 'var(--success)' : 'var(--danger)';
+                const roiColor = i.roi_percent >= 0 ? 'var(--accent-green)' : 'var(--accent-red)';
                 const roiSign = i.roi_percent >= 0 ? '+' : '';
-                return `<div class="card">
-                    <div class="top"><span class="name">${escHtml(i.name)}</span><span class="amount" style="color:var(--success)">$${fmt(i.current_value)}</span></div>
-                    <div class="meta">${i.investment_type} · Invested: $${fmt(i.initial_amount)} · <span style="color:${roiColor}">${roiSign}${i.roi_percent}%</span> ${i.platform ? '· '+i.platform : ''}</div>
-                    <div class="actions">
-                        <button onclick="updateValue('${i.id}')">Update Value</button>
-                        <button class="del" onclick="deleteInvestment('${i.id}')">Delete</button>
+                return `<div class="fin-card">
+                    <div class="fin-top"><span class="fin-name">${escHtml(i.name)}</span><span class="fin-amount" style="color:var(--accent-green)">$${fmt(i.current_value)}</span></div>
+                    <div class="fin-meta">${i.investment_type} · Invested: $${fmt(i.initial_amount)} · <span style="color:${roiColor}">${roiSign}${i.roi_percent}%</span> ${i.platform ? '· '+i.platform : ''}</div>
+                    <div class="fin-actions">
+                        <button class="m-btn m-btn-sm" onclick="updateValue('${i.id}')">Update Value</button>
+                        <button class="m-btn m-btn-sm m-btn-danger" onclick="deleteInvestment('${i.id}')">Delete</button>
                     </div>
                 </div>`;
             }).join('');
@@ -196,12 +192,12 @@
         function showAddInvestment() {
             document.getElementById('modalContent').innerHTML = `
                 <h2>Add Investment</h2>
-                <label>Name</label><input id="iName" placeholder="S&P 500, Bitcoin, etc.">
-                <label>Type</label><input id="iType" placeholder="stocks, crypto, real_estate, savings, other" value="stocks">
-                <label>Initial Amount</label><input id="iInitial" type="number" step="0.01">
-                <label>Current Value</label><input id="iCurrent" type="number" step="0.01">
-                <label>Platform</label><input id="iPlatform" placeholder="Broker, exchange, etc.">
-                <div class="btn-row"><button class="btn-cancel" onclick="closeModal()">Cancel</button><button class="btn-save" onclick="saveInvestment()">Save</button></div>
+                <label>Name</label><input class="m-input" id="iName" placeholder="S&P 500, Bitcoin, etc.">
+                <label>Type</label><input class="m-input" id="iType" placeholder="stocks, crypto, real_estate, savings, other" value="stocks">
+                <label>Initial Amount</label><input class="m-input" id="iInitial" type="number" step="0.01">
+                <label>Current Value</label><input class="m-input" id="iCurrent" type="number" step="0.01">
+                <label>Platform</label><input class="m-input" id="iPlatform" placeholder="Broker, exchange, etc.">
+                <div class="m-btn-row"><button class="m-btn" onclick="closeModal()">Cancel</button><button class="m-btn m-btn-primary" onclick="saveInvestment()">Save</button></div>
             `;
             document.getElementById('modal').classList.add('active');
         }

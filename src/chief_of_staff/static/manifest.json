@@ -3,8 +3,8 @@
     "short_name": "CoS",
     "start_url": "/",
     "display": "standalone",
-    "background_color": "#0f0f1a",
-    "theme_color": "#1a1a2e",
+    "background_color": "#050607",
+    "theme_color": "#050607",
     "orientation": "portrait",
     "icons": [
         {

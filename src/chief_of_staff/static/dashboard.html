@@ -3,545 +3,323 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <meta name="theme-color" content="#1a1a2e">
-    <title>Dashboard — Chief of Staff</title>
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        :root {
-            --bg: #0f0f1a;
-            --surface: #1a1a2e;
-            --surface2: #252540;
-            --surface3: #2f2f50;
-            --accent: #6c63ff;
-            --text: #e8e8f0;
-            --text-dim: #8888aa;
-            --success: #4ade80;
-            --danger: #ef4444;
-            --warning: #fbbf24;
-            --radius: 12px;
-        }
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-            background: var(--bg);
-            color: var(--text);
-            min-height: 100dvh;
-        }
-
-        /* Nav */
-        nav {
-            position: sticky;
-            top: 0;
-            z-index: 10;
-            background: var(--surface);
-            border-bottom: 1px solid var(--surface2);
-            padding: 12px 16px;
-            display: flex;
-            align-items: center;
-            gap: 12px;
-        }
-        nav h1 { font-size: 18px; }
-        nav a {
-            color: var(--accent);
-            text-decoration: none;
-            font-size: 13px;
-            margin-left: auto;
-        }
-
-        /* Stats bar */
-        .stats {
-            display: flex;
-            gap: 8px;
-            padding: 12px 16px;
-            overflow-x: auto;
-            scrollbar-width: none;
-        }
-        .stats::-webkit-scrollbar { display: none; }
-        .stat-card {
-            flex-shrink: 0;
-            background: var(--surface);
-            border-radius: var(--radius);
-            padding: 12px 16px;
-            min-width: 100px;
-            text-align: center;
-        }
-        .stat-card .num { font-size: 24px; font-weight: 700; color: var(--accent); }
-        .stat-card .label { font-size: 11px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.5px; margin-top: 2px; }
-
-        /* Filters */
-        .filters {
-            display: flex;
-            gap: 6px;
-            padding: 8px 16px;
-            overflow-x: auto;
-            scrollbar-width: none;
-        }
-        .filters::-webkit-scrollbar { display: none; }
-        .filter-btn {
-            flex-shrink: 0;
-            background: var(--surface2);
-            border: none;
-            border-radius: 20px;
-            padding: 6px 14px;
-            color: var(--text-dim);
-            font-size: 13px;
-            cursor: pointer;
-            transition: all 0.2s;
-        }
-        .filter-btn.active { background: var(--accent); color: white; }
-
-        /* Actions bar */
-        .actions {
-            display: flex;
-            gap: 8px;
-            padding: 8px 16px;
-        }
-        .action-btn {
-            background: var(--surface2);
-            border: 1px solid var(--surface3);
-            border-radius: var(--radius);
-            padding: 10px 16px;
-            color: var(--text);
-            font-size: 13px;
-            cursor: pointer;
-            flex: 1;
-            text-align: center;
-            transition: all 0.2s;
-        }
-        .action-btn:active { transform: scale(0.97); }
-        .action-btn.review { border-color: var(--accent); color: var(--accent); }
-
-        /* Notes grid */
-        .notes { padding: 8px 16px 100px; display: flex; flex-direction: column; gap: 8px; }
-        .note-card {
-            background: var(--surface);
-            border-radius: var(--radius);
-            padding: 14px;
-            border-left: 3px solid var(--surface3);
-            animation: fadeIn 0.2s ease;
-        }
-        @keyframes fadeIn {
-            from { opacity: 0; transform: translateY(4px); }
-            to { opacity: 1; transform: translateY(0); }
-        }
-        .note-card .top {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            margin-bottom: 6px;
-        }
-        .note-card .badge {
-            font-size: 10px;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-            padding: 2px 8px;
-            border-radius: 10px;
-            background: var(--surface2);
-            color: var(--text-dim);
-        }
-        .note-card .date {
-            font-size: 11px;
-            color: var(--text-dim);
-            margin-left: auto;
-        }
-        .note-card .title {
-            font-size: 15px;
-            font-weight: 500;
-            margin-bottom: 4px;
-        }
-        .note-card .body {
-            font-size: 13px;
-            color: var(--text-dim);
-            line-height: 1.4;
-            display: -webkit-box;
-            -webkit-line-clamp: 3;
-            -webkit-box-orient: vertical;
-            overflow: hidden;
-        }
-        .note-card .card-actions {
-            display: flex;
-            gap: 8px;
-            margin-top: 10px;
-        }
-        .note-card .card-actions button {
-            background: var(--surface2);
-            border: none;
-            border-radius: 8px;
-            padding: 6px 12px;
-            color: var(--text-dim);
-            font-size: 12px;
-            cursor: pointer;
-        }
-        .note-card .card-actions button:hover { color: var(--text); }
-        .note-card .card-actions .del:hover { color: var(--danger); }
-
-        /* Type colors */
-        .note-card[data-type="task"] { border-left-color: var(--warning); }
-        .note-card[data-type="idea"] { border-left-color: #a78bfa; }
-        .note-card[data-type="project"] { border-left-color: var(--accent); }
-        .note-card[data-type="expense"] { border-left-color: var(--danger); }
-        .note-card[data-type="workout"] { border-left-color: var(--success); }
-        .note-card[data-type="journal"] { border-left-color: #f472b6; }
-        .note-card[data-type="reminder"] { border-left-color: #fb923c; }
-        .note-card[data-type="reference"] { border-left-color: #38bdf8; }
-
-        .note-card[data-type="task"] .badge { background: rgba(251,191,36,0.15); color: var(--warning); }
-        .note-card[data-type="idea"] .badge { background: rgba(167,139,250,0.15); color: #a78bfa; }
-        .note-card[data-type="project"] .badge { background: rgba(108,99,255,0.15); color: var(--accent); }
-        .note-card[data-type="expense"] .badge { background: rgba(239,68,68,0.15); color: var(--danger); }
-        .note-card[data-type="workout"] .badge { background: rgba(74,222,128,0.15); color: var(--success); }
-        .note-card[data-type="journal"] .badge { background: rgba(244,114,182,0.15); color: #f472b6; }
-        .note-card[data-type="reminder"] .badge { background: rgba(251,146,60,0.15); color: #fb923c; }
-        .note-card[data-type="reference"] .badge { background: rgba(56,189,248,0.15); color: #38bdf8; }
-
-        /* Review modal */
-        .modal-overlay {
-            display: none;
-            position: fixed;
-            inset: 0;
-            background: rgba(0,0,0,0.7);
-            z-index: 100;
-            align-items: flex-end;
-            justify-content: center;
-        }
-        .modal-overlay.active { display: flex; }
-        .modal {
-            background: var(--surface);
-            border-radius: var(--radius) var(--radius) 0 0;
-            padding: 20px;
-            width: 100%;
-            max-width: 600px;
-            max-height: 80dvh;
-            overflow-y: auto;
-        }
-        .modal h2 { font-size: 18px; margin-bottom: 12px; }
-        .modal .review-content {
-            font-size: 14px;
-            line-height: 1.6;
-            color: var(--text-dim);
-            white-space: pre-wrap;
-        }
-        .modal .close-btn {
-            background: var(--surface2);
-            border: none;
-            border-radius: 8px;
-            padding: 10px;
-            color: var(--text);
-            width: 100%;
-            margin-top: 16px;
-            font-size: 14px;
-            cursor: pointer;
-        }
-
-        .empty { text-align: center; color: var(--text-dim); padding: 40px 16px; }
-        .loading { text-align: center; color: var(--text-dim); padding: 20px; font-style: italic; }
-    </style>
+    <meta name="theme-color" content="#050607">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="/marathon-tokens.css">
+    <link rel="stylesheet" href="/marathon-components.css">
+    <link rel="stylesheet" href="/marathon-widgets.css">
+    <title>HQ — Chief of Staff</title>
 </head>
 <body>
-    <nav>
-        <h1>Dashboard</h1>
-        <a href="/planner.html">Planner</a>
-        <a href="/">Chat</a>
+    <nav class="m-nav">
+        <span class="m-nav-title">HQ :: COMMAND CENTER</span>
+        <div class="m-nav-links">
+            <a href="/">Chat</a>
+            <a href="/planner.html">Planner</a>
+            <a href="/projects.html">Projects</a>
+            <a href="/finance.html">Finance</a>
+            <a href="/fitness.html">Fitness</a>
+        </div>
     </nav>
 
-    <div class="stats" id="stats"></div>
-
-    <div class="filters" id="filters">
-        <button class="filter-btn active" data-type="all">All</button>
-        <button class="filter-btn" data-type="task">Tasks</button>
-        <button class="filter-btn" data-type="idea">Ideas</button>
-        <button class="filter-btn" data-type="project">Projects</button>
-        <button class="filter-btn" data-type="expense">Expenses</button>
-        <button class="filter-btn" data-type="workout">Workout</button>
-        <button class="filter-btn" data-type="journal">Journal</button>
-        <button class="filter-btn" data-type="reminder">Reminders</button>
-        <button class="filter-btn" data-type="reference">Reference</button>
-        <button class="filter-btn" data-type="uncategorized">Uncategorized</button>
+    <div class="m-scroll-row" style="padding-top:var(--sp-3)">
+        <button class="m-btn" onclick="loadReview('daily')">DAILY BRIEFING</button>
+        <button class="m-btn" onclick="loadReview('weekly')">WEEKLY REPORT</button>
+        <button class="m-filter active" id="viewWidget" onclick="showWidgets()">WIDGETS</button>
+        <button class="m-filter" id="viewNotes" onclick="showNotes()">ALL NOTES</button>
     </div>
 
-    <div class="actions">
-        <button class="action-btn" onclick="loadTasks()">Open Tasks</button>
-        <button class="action-btn" onclick="loadExpenseSummary()">Expenses</button>
-        <button class="action-btn review" onclick="loadReview('daily')">Daily Review</button>
-        <button class="action-btn review" onclick="loadReview('weekly')">Weekly Review</button>
+    <!-- Widget Dashboard -->
+    <div class="m-widget-grid" id="widgetView">
+        <div class="m-widget m-widget-tasks">
+            <div class="m-widget-header">
+                <span class="m-widget-id">MOD::TASKS</span>
+                <span class="m-widget-title">Open Tasks</span>
+            </div>
+            <div class="m-widget-body" id="wTasks"><div class="m-loading">LOADING</div></div>
+            <div class="m-widget-footer"><a href="/planner.html" class="m-widget-link">FULL VIEW →</a></div>
+        </div>
+
+        <div class="m-widget m-widget-habits">
+            <div class="m-widget-header">
+                <span class="m-widget-id">MOD::HABITS</span>
+                <span class="m-widget-title">Today's Habits</span>
+            </div>
+            <div class="m-widget-body" id="wHabits"><div class="m-loading">LOADING</div></div>
+            <div class="m-widget-footer"><a href="/fitness.html" class="m-widget-link">FULL VIEW →</a></div>
+        </div>
+
+        <div class="m-widget m-widget-expenses">
+            <div class="m-widget-header">
+                <span class="m-widget-id">MOD::EXPENSES</span>
+                <span class="m-widget-title">Financial Summary</span>
+            </div>
+            <div class="m-widget-body" id="wExpenses"><div class="m-loading">LOADING</div></div>
+            <div class="m-widget-footer"><a href="/finance.html" class="m-widget-link">FULL VIEW →</a></div>
+        </div>
+
+        <div class="m-widget m-widget-fitness">
+            <div class="m-widget-header">
+                <span class="m-widget-id">MOD::FITNESS</span>
+                <span class="m-widget-title">Fitness Telemetry</span>
+            </div>
+            <div class="m-widget-body" id="wFitness"><div class="m-loading">LOADING</div></div>
+            <div class="m-widget-footer"><a href="/fitness.html" class="m-widget-link">FULL VIEW →</a></div>
+        </div>
+
+        <div class="m-widget m-widget-projects">
+            <div class="m-widget-header">
+                <span class="m-widget-id">MOD::PROJECTS</span>
+                <span class="m-widget-title">Active Projects</span>
+            </div>
+            <div class="m-widget-body" id="wProjects"><div class="m-loading">LOADING</div></div>
+            <div class="m-widget-footer"><a href="/projects.html" class="m-widget-link">FULL VIEW →</a></div>
+        </div>
+
+        <div class="m-widget m-widget-ideas">
+            <div class="m-widget-header">
+                <span class="m-widget-id">MOD::IDEAS</span>
+                <span class="m-widget-title">Idea Pipeline</span>
+            </div>
+            <div class="m-widget-body" id="wIdeas"><div class="m-loading">LOADING</div></div>
+            <div class="m-widget-footer"><a href="/dashboard.html" class="m-widget-link" onclick="event.preventDefault();showNotes()">BROWSE ALL →</a></div>
+        </div>
+
+        <div class="m-widget m-widget-calendar">
+            <div class="m-widget-header">
+                <span class="m-widget-id">MOD::CALENDAR</span>
+                <span class="m-widget-title">Calendar</span>
+            </div>
+            <div class="m-widget-body" style="text-align:center;padding:var(--sp-6)">
+                <div class="m-widget-big m-lime" id="todayDate"></div>
+                <div class="m-widget-sublabel" id="todayDay"></div>
+                <div style="margin-top:var(--sp-4);color:var(--text-3);font-family:var(--font-mono);font-size:10px">GCAL INTEGRATION PENDING</div>
+            </div>
+        </div>
     </div>
 
-    <div class="notes" id="notes">
-        <div class="loading">Loading notes...</div>
+    <!-- Notes Browser (hidden by default) -->
+    <div id="notesView" style="display:none">
+        <div class="m-scroll-row" id="filters">
+            <button class="m-filter active" data-type="all">ALL</button>
+            <button class="m-filter" data-type="task">TASKS</button>
+            <button class="m-filter" data-type="idea">IDEAS</button>
+            <button class="m-filter" data-type="project">PROJECTS</button>
+            <button class="m-filter" data-type="expense">EXPENSES</button>
+            <button class="m-filter" data-type="workout">WORKOUT</button>
+            <button class="m-filter" data-type="journal">JOURNAL</button>
+            <button class="m-filter" data-type="reminder">REMINDERS</button>
+            <button class="m-filter" data-type="reference">REFERENCE</button>
+            <button class="m-filter" data-type="uncategorized">UNCAT</button>
+        </div>
+        <div class="m-section" id="notes"><div class="m-loading">LOADING</div></div>
     </div>
 
-    <div class="modal-overlay" id="modal">
-        <div class="modal">
-            <h2 id="modalTitle">Review</h2>
-            <div class="review-content" id="modalContent"></div>
-            <button class="close-btn" onclick="closeModal()">Close</button>
+    <!-- Review Modal -->
+    <div class="m-modal-overlay" id="modal">
+        <div class="m-modal">
+            <h2 id="modalTitle">BRIEFING</h2>
+            <div id="modalContent" style="font-size:13px;line-height:1.7;color:var(--text-2);white-space:pre-wrap"></div>
+            <div class="m-btn-row">
+                <button class="m-btn" onclick="closeModal()">DISMISS</button>
+            </div>
         </div>
     </div>
 
     <script>
         let currentFilter = 'all';
-        let allNotes = [];
 
-        // --- Load data ---
-        async function loadStats() {
-            const res = await fetch('/api/notes/stats');
-            const data = await res.json();
-            const statsEl = document.getElementById('stats');
+        function escHtml(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+        const fmt = (n) => n != null ? n.toLocaleString('en', {minimumFractionDigits:0, maximumFractionDigits:2}) : '—';
+        function closeModal() { document.getElementById('modal').classList.remove('active'); }
+        document.getElementById('modal').addEventListener('click', e => { if (e.target === e.currentTarget) closeModal(); });
 
-            let html = `<div class="stat-card"><div class="num">${data.total}</div><div class="label">Total</div></div>`;
-            for (const [type, count] of Object.entries(data.by_type).sort((a, b) => b[1] - a[1])) {
-                html += `<div class="stat-card"><div class="num">${count}</div><div class="label">${type}</div></div>`;
-            }
-            statsEl.innerHTML = html;
+        // --- View toggle ---
+        function showWidgets() {
+            document.getElementById('widgetView').style.display = '';
+            document.getElementById('notesView').style.display = 'none';
+            document.getElementById('viewWidget').classList.add('active');
+            document.getElementById('viewNotes').classList.remove('active');
+        }
+        function showNotes() {
+            document.getElementById('widgetView').style.display = 'none';
+            document.getElementById('notesView').style.display = '';
+            document.getElementById('viewWidget').classList.remove('active');
+            document.getElementById('viewNotes').classList.add('active');
+            loadNotes();
         }
 
+        // --- Calendar ---
+        const now = new Date();
+        document.getElementById('todayDate').textContent = now.getDate();
+        document.getElementById('todayDay').textContent = now.toLocaleDateString('en', {weekday:'long', month:'long', year:'numeric'});
+
+        // --- Widget data loading ---
+        async function loadWidgets() {
+            const [tasksR, fitnessR, expensesR, projectsR, ideasR] = await Promise.all([
+                fetch('/api/tasks?status=pending'),
+                fetch('/api/fitness/overview'),
+                fetch('/api/expenses/summary'),
+                fetch('/api/projects'),
+                fetch('/api/notes?note_type=idea'),
+            ]);
+            const [tasks, fitness, expenses, projects, ideas] = await Promise.all([
+                tasksR.json(), fitnessR.json(), expensesR.json(), projectsR.json(), ideasR.json(),
+            ]);
+
+            // Tasks widget
+            const tEl = document.getElementById('wTasks');
+            if (!tasks.length) { tEl.innerHTML = '<div style="color:var(--text-3);font-size:11px">NO OPEN TASKS</div>'; }
+            else {
+                tEl.innerHTML = tasks.slice(0, 5).map(t => {
+                    const due = t.due_at ? new Date(t.due_at).toLocaleDateString('en',{month:'short',day:'numeric'}) : '';
+                    return '<div class="m-widget-item"><span class="m-widget-item-title">' + escHtml(t.title) + '</span><span class="m-widget-item-meta">' + due + '</span></div>';
+                }).join('') + (tasks.length > 5 ? '<div style="font-family:var(--font-mono);font-size:10px;color:var(--text-3);padding-top:var(--sp-2)">+' + (tasks.length-5) + ' MORE</div>' : '');
+            }
+
+            // Habits widget
+            const hEl = document.getElementById('wHabits');
+            const today = new Date().toDateString();
+            if (!fitness.habits || !fitness.habits.length) { hEl.innerHTML = '<div style="color:var(--text-3);font-size:11px">NO HABITS CONFIGURED</div>'; }
+            else {
+                hEl.innerHTML = fitness.habits.map(h => {
+                    const done = h.last_completed && new Date(h.last_completed).toDateString() === today;
+                    return '<div class="m-widget-item ' + (done?'done':'') + '"><span class="m-widget-item-title">' + escHtml(h.title) + '</span><span class="m-badge ' + (h.current_streak>0?'m-badge-green':'') + '">' + h.current_streak + 'd</span></div>';
+                }).join('');
+            }
+
+            // Expenses widget
+            const eEl = document.getElementById('wExpenses');
+            eEl.innerHTML = '<div class="m-widget-big m-red">$' + fmt(expenses.total) + '</div><div class="m-widget-sublabel">' + expenses.count + ' TRANSACTIONS</div>';
+            const sorted = Object.entries(expenses.by_category || {}).sort((a,b) => b[1]-a[1]).slice(0,4);
+            const maxE = sorted.length ? sorted[0][1] : 1;
+            eEl.innerHTML += '<div style="margin-top:var(--sp-3)">' + sorted.map(([cat,amt]) => {
+                const pct = (amt/maxE*100).toFixed(0);
+                return '<div class="m-widget-bar"><span class="m-widget-bar-label">' + cat + '</span><div class="m-widget-bar-track"><div class="m-widget-bar-fill" style="width:'+pct+'%;background:var(--accent-red)"></div></div><span class="m-widget-bar-val">$'+fmt(amt)+'</span></div>';
+            }).join('') + '</div>';
+
+            // Fitness widget
+            const fEl = document.getElementById('wFitness');
+            fEl.innerHTML = '<div style="display:flex;gap:var(--sp-4)"><div><div class="m-widget-big m-teal">' + fitness.workouts_this_week + '</div><div class="m-widget-sublabel">WORKOUTS / WEEK</div></div><div><div class="m-widget-big m-green">' + fitness.total_duration_week + '</div><div class="m-widget-sublabel">MINUTES</div></div></div>';
+
+            // Projects widget
+            const pEl = document.getElementById('wProjects');
+            const activeP = projects.filter(p => p.project_status === 'active').slice(0, 4);
+            if (!activeP.length) { pEl.innerHTML = '<div style="color:var(--text-3);font-size:11px">NO ACTIVE PROJECTS</div>'; }
+            else {
+                pEl.innerHTML = activeP.map(p => '<div class="m-widget-item"><span class="m-widget-item-title">' + escHtml(p.project_name) + '</span><span class="m-badge m-badge-green">ACTIVE</span></div>').join('');
+            }
+
+            // Ideas widget
+            const iEl = document.getElementById('wIdeas');
+            const ideaNotes = ideas.notes || [];
+            iEl.innerHTML = '<div class="m-widget-big m-magenta">' + ideaNotes.length + '</div><div class="m-widget-sublabel">IDEAS IN PIPELINE</div>';
+            if (ideaNotes.length > 0) {
+                iEl.innerHTML += '<div style="margin-top:var(--sp-3)">' + ideaNotes.slice(0,3).map(n => '<div class="m-widget-item"><span class="m-widget-item-title">' + escHtml(n.title) + '</span></div>').join('') + '</div>';
+            }
+        }
+
+        // --- Notes browser ---
         async function loadNotes(type) {
             const notesEl = document.getElementById('notes');
-            notesEl.innerHTML = '<div class="loading">Loading...</div>';
-
-            const url = type && type !== 'all' ? `/api/notes?note_type=${type}` : '/api/notes';
+            notesEl.innerHTML = '<div class="m-loading">SCANNING</div>';
+            const url = type && type !== 'all' ? '/api/notes?note_type=' + type : '/api/notes';
             const res = await fetch(url);
             const data = await res.json();
-            allNotes = data.notes;
-
-            if (allNotes.length === 0) {
-                notesEl.innerHTML = '<div class="empty">No notes found. Start talking to your Chief of Staff!</div>';
+            if (!data.notes || !data.notes.length) {
+                notesEl.innerHTML = '<div class="m-empty">NO RECORDS FOUND</div>';
                 return;
             }
-
-            notesEl.innerHTML = allNotes.map(n => renderNote(n)).join('');
-        }
-
-        function renderNote(n) {
-            const date = new Date(n.created_at).toLocaleDateString('en', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-            const body = n.body !== n.title ? n.body : '';
-            return `
-                <div class="note-card" data-type="${n.note_type}" data-id="${n.id}">
-                    <div class="top">
-                        <span class="badge">${n.note_type}</span>
-                        <span class="date">${date}</span>
-                    </div>
-                    <div class="title">${escHtml(n.title)}</div>
-                    ${body ? `<div class="body">${escHtml(body)}</div>` : ''}
-                    <div class="card-actions">
-                        ${n.note_type === 'idea' ? `<button onclick="evaluateIdea('${n.id}', this)" style="color:var(--accent)">Evaluate</button><button onclick="promoteToProject('${n.id}')" style="color:var(--success)">→ Project</button>` : ''}
-                        <button onclick="archiveNote('${n.id}', this)">Archive</button>
-                        <button class="del" onclick="deleteNote('${n.id}', this)">Delete</button>
-                    </div>
-                </div>
-            `;
-        }
-
-        function escHtml(s) {
-            const d = document.createElement('div');
-            d.textContent = s;
-            return d.innerHTML;
-        }
-
-        // --- Promote to Project ---
-        async function promoteToProject(noteId) {
-            const res = await fetch(`/api/projects/promote/${noteId}`, { method: 'POST' });
-            const data = await res.json();
-            if (data.error) { alert(data.error); return; }
-            alert(`Project created: ${data.project_name}`);
+            notesEl.innerHTML = data.notes.map(n => {
+                const date = new Date(n.created_at).toLocaleDateString('en',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+                const body = n.body !== n.title ? n.body : '';
+                const typeColors = {task:'orange',idea:'magenta',project:'cyan',expense:'red',workout:'green',journal:'teal',reminder:'orange',reference:'lime',uncategorized:''};
+                const c = typeColors[n.note_type] || '';
+                return '<div class="m-panel m-panel-accent-' + c + '" style="margin-bottom:var(--sp-2);animation:m-fadeIn var(--dur-med) var(--ease-sharp)">' +
+                    '<div style="display:flex;align-items:center;gap:var(--sp-2);margin-bottom:var(--sp-1)">' +
+                        '<span class="m-badge m-badge-' + c + '">' + n.note_type + '</span>' +
+                        '<span class="m-mono" style="font-size:10px;color:var(--text-3);margin-left:auto">' + date + '</span>' +
+                    '</div>' +
+                    '<div style="font-size:13px;font-weight:500">' + escHtml(n.title) + '</div>' +
+                    (body ? '<div style="font-size:12px;color:var(--text-2);margin-top:var(--sp-1);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden">' + escHtml(body) + '</div>' : '') +
+                    '<div style="display:flex;gap:var(--sp-2);margin-top:var(--sp-2)">' +
+                        (n.note_type === 'idea' ? '<button class="m-btn m-btn-sm" onclick="evaluateIdea(\'' + n.id + '\',this)" style="color:var(--accent-magenta)">EVALUATE</button><button class="m-btn m-btn-sm" onclick="promoteToProject(\'' + n.id + '\')" style="color:var(--accent-green)">→ PROJECT</button>' : '') +
+                        '<button class="m-btn m-btn-sm" onclick="archiveNote(\'' + n.id + '\',this)">ARCHIVE</button>' +
+                        '<button class="m-btn m-btn-sm m-btn-danger" onclick="deleteNote(\'' + n.id + '\',this)">DELETE</button>' +
+                    '</div>' +
+                '</div>';
+            }).join('');
         }
 
         // --- Filters ---
-        // --- Idea Evaluation ---
-        async function evaluateIdea(noteId, btn) {
-            btn.textContent = 'Evaluating...';
-            btn.disabled = true;
-
-            const res = await fetch(`/api/ideas/${noteId}/evaluate`, { method: 'POST' });
-            const data = await res.json();
-
-            if (data.error) {
-                btn.textContent = 'Error';
-                return;
-            }
-
-            // Show evaluation in modal
-            const modal = document.getElementById('modal');
-            document.getElementById('modalTitle').textContent = `Evaluation: ${data.verdict?.toUpperCase()}`;
-
-            const verdictColor = {pursue:'var(--success)', park:'var(--warning)', pivot:'var(--accent)', kill:'var(--danger)'}[data.verdict] || 'var(--text)';
-
-            let html = `<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px">`;
-            html += `<div style="background:var(--surface2);padding:8px 12px;border-radius:8px"><div style="font-size:24px;font-weight:700;color:${verdictColor}">${data.verdict?.toUpperCase()}</div><div style="font-size:11px;color:var(--text-dim)">Verdict</div></div>`;
-            html += `<div style="background:var(--surface2);padding:8px 12px;border-radius:8px"><div style="font-size:24px;font-weight:700">${data.difficulty}/10</div><div style="font-size:11px;color:var(--text-dim)">Difficulty</div></div>`;
-            html += `<div style="background:var(--surface2);padding:8px 12px;border-radius:8px"><div style="font-size:24px;font-weight:700">${data.market_potential}</div><div style="font-size:11px;color:var(--text-dim)">Market</div></div>`;
-            html += `<div style="background:var(--surface2);padding:8px 12px;border-radius:8px"><div style="font-size:24px;font-weight:700">${data.competition}</div><div style="font-size:11px;color:var(--text-dim)">Competition</div></div>`;
-            html += `</div>`;
-            html += `<div style="font-size:14px;line-height:1.6;color:var(--text-dim)">${escHtml(data.summary)}</div>`;
-            html += `<div style="margin-top:12px;font-size:12px;color:var(--text-dim)"><a href="#" onclick="loadFullEvaluation('${noteId}');return false" style="color:var(--accent)">View full analysis →</a></div>`;
-
-            document.getElementById('modalContent').innerHTML = html;
-            modal.classList.add('active');
-
-            btn.textContent = data.verdict?.toUpperCase();
-            btn.style.color = verdictColor;
-            btn.disabled = false;
-        }
-
-        async function loadFullEvaluation(noteId) {
-            const res = await fetch(`/api/ideas/${noteId}/evaluation`);
-            const data = await res.json();
-            if (!data) return;
-
-            let html = `<div style="font-size:14px;line-height:1.7;white-space:pre-wrap">${escHtml(data.full_analysis || 'No analysis available')}</div>`;
-
-            if (data.strengths && data.strengths.length) {
-                html += `<h3 style="margin-top:16px;font-size:14px;color:var(--success)">Strengths</h3><ul style="font-size:13px;color:var(--text-dim);padding-left:20px">`;
-                data.strengths.forEach(s => html += `<li>${escHtml(s)}</li>`);
-                html += `</ul>`;
-            }
-            if (data.risks && data.risks.length) {
-                html += `<h3 style="margin-top:12px;font-size:14px;color:var(--danger)">Risks</h3><ul style="font-size:13px;color:var(--text-dim);padding-left:20px">`;
-                data.risks.forEach(r => html += `<li>${escHtml(r)}</li>`);
-                html += `</ul>`;
-            }
-            if (data.market_data) {
-                html += `<h3 style="margin-top:12px;font-size:14px;color:var(--accent)">Market Data</h3>`;
-                html += `<div style="font-size:13px;color:var(--text-dim)">`;
-                if (data.market_data.market_size) html += `<div>Market size: ${escHtml(data.market_data.market_size)}</div>`;
-                if (data.market_data.growth_rate) html += `<div>Growth: ${escHtml(data.market_data.growth_rate)}</div>`;
-                if (data.market_data.key_competitors) html += `<div>Competitors: ${data.market_data.key_competitors.map(escHtml).join(', ')}</div>`;
-                if (data.market_data.pricing_benchmark) html += `<div>Pricing: ${escHtml(data.market_data.pricing_benchmark)}</div>`;
-                html += `</div>`;
-            }
-
-            document.getElementById('modalContent').innerHTML = html;
-        }
-
         document.getElementById('filters').addEventListener('click', (e) => {
-            if (!e.target.classList.contains('filter-btn')) return;
-            document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+            if (!e.target.classList.contains('m-filter')) return;
+            document.querySelectorAll('#filters .m-filter').forEach(b => b.classList.remove('active'));
             e.target.classList.add('active');
             currentFilter = e.target.dataset.type;
             loadNotes(currentFilter);
         });
 
-        // --- Actions ---
-        async function archiveNote(id, btn) {
-            await fetch(`/api/notes/${id}/archive`, { method: 'PATCH' });
-            btn.closest('.note-card').style.opacity = '0.3';
-            setTimeout(() => {
-                btn.closest('.note-card').remove();
-                loadStats();
-            }, 300);
+        // --- Promote ---
+        async function promoteToProject(noteId) {
+            const res = await fetch('/api/projects/promote/' + noteId, { method: 'POST' });
+            const data = await res.json();
+            if (data.error) { alert(data.error); return; }
+            alert('Project created: ' + data.project_name);
         }
 
+        // --- Evaluate ---
+        async function evaluateIdea(noteId, btn) {
+            btn.textContent = 'SCANNING...';
+            btn.disabled = true;
+            const res = await fetch('/api/ideas/' + noteId + '/evaluate', { method: 'POST' });
+            const data = await res.json();
+            if (data.error) { btn.textContent = 'ERROR'; return; }
+
+            const modal = document.getElementById('modal');
+            document.getElementById('modalTitle').textContent = 'EVALUATION :: ' + (data.verdict || '').toUpperCase();
+            const vc = {pursue:'var(--accent-green)',park:'var(--accent-orange)',pivot:'var(--accent-cyan)',kill:'var(--accent-red)'}[data.verdict] || 'var(--text-0)';
+            let html = '<div style="display:flex;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-4)">';
+            html += '<div class="m-stat"><div class="m-stat-value" style="color:'+vc+'">' + (data.verdict||'').toUpperCase() + '</div><div class="m-stat-label">VERDICT</div></div>';
+            html += '<div class="m-stat"><div class="m-stat-value">' + (data.difficulty||'?') + '/10</div><div class="m-stat-label">DIFFICULTY</div></div>';
+            html += '<div class="m-stat"><div class="m-stat-value">' + (data.market_potential||'?') + '</div><div class="m-stat-label">MARKET</div></div>';
+            html += '<div class="m-stat"><div class="m-stat-value">' + (data.competition||'?') + '</div><div class="m-stat-label">COMPETITION</div></div>';
+            html += '</div>';
+            html += '<div style="font-size:13px;color:var(--text-2);line-height:1.6">' + escHtml(data.summary || '') + '</div>';
+            document.getElementById('modalContent').innerHTML = html;
+            modal.classList.add('active');
+            btn.textContent = (data.verdict||'').toUpperCase();
+            btn.style.color = vc;
+            btn.disabled = false;
+        }
+
+        // --- Archive / Delete ---
+        async function archiveNote(id, btn) {
+            await fetch('/api/notes/' + id + '/archive', { method: 'PATCH' });
+            btn.closest('.m-panel').style.opacity = '0.2';
+            setTimeout(() => btn.closest('.m-panel').remove(), 300);
+        }
         async function deleteNote(id, btn) {
             if (!confirm('Delete this note?')) return;
-            await fetch(`/api/notes/${id}`, { method: 'DELETE' });
-            btn.closest('.note-card').style.opacity = '0.3';
-            setTimeout(() => {
-                btn.closest('.note-card').remove();
-                loadStats();
-            }, 300);
+            await fetch('/api/notes/' + id, { method: 'DELETE' });
+            btn.closest('.m-panel').style.opacity = '0.2';
+            setTimeout(() => btn.closest('.m-panel').remove(), 300);
         }
 
         // --- Reviews ---
         async function loadReview(type) {
             const modal = document.getElementById('modal');
-            const title = document.getElementById('modalTitle');
-            const content = document.getElementById('modalContent');
-
-            title.textContent = type === 'daily' ? 'Daily Review' : 'Weekly Review';
-            content.textContent = 'Generating review...';
+            document.getElementById('modalTitle').textContent = type === 'daily' ? 'DAILY BRIEFING' : 'WEEKLY REPORT';
+            document.getElementById('modalContent').textContent = 'GENERATING...';
             modal.classList.add('active');
-
-            const res = await fetch(`/api/reviews/${type}`);
+            const res = await fetch('/api/reviews/' + type);
             const data = await res.json();
-            content.textContent = data.review;
-        }
-
-        function closeModal() {
-            document.getElementById('modal').classList.remove('active');
-        }
-
-        // Close modal on overlay click
-        document.getElementById('modal').addEventListener('click', (e) => {
-            if (e.target === e.currentTarget) closeModal();
-        });
-
-        // --- Tasks ---
-        async function loadTasks() {
-            const modal = document.getElementById('modal');
-            const title = document.getElementById('modalTitle');
-            const content = document.getElementById('modalContent');
-
-            title.textContent = 'Open Tasks';
-            content.textContent = 'Loading tasks...';
-            modal.classList.add('active');
-
-            const res = await fetch('/api/tasks?status=pending');
-            const tasks = await res.json();
-
-            if (tasks.length === 0) {
-                content.textContent = 'No open tasks. Nice work!';
-                return;
-            }
-
-            let html = '';
-            for (const t of tasks) {
-                const due = t.due_at ? new Date(t.due_at).toLocaleDateString('en', {month:'short', day:'numeric'}) : 'No date';
-                const overdue = t.due_at && new Date(t.due_at) < new Date() ? ' style="color:var(--danger)"' : '';
-                const icon = t.is_reminder ? '🔔' : '☐';
-                html += `<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--surface2)">
-                    <button onclick="completeTask('${t.id}', this)" style="background:var(--surface2);border:none;border-radius:6px;padding:4px 10px;color:var(--text);cursor:pointer">${icon}</button>
-                    <span style="flex:1">${escHtml(t.title)}</span>
-                    <span${overdue} style="font-size:12px;color:var(--text-dim)">${due}</span>
-                    <span style="font-size:11px;padding:2px 6px;border-radius:8px;background:var(--surface2);color:var(--text-dim)">${t.priority}</span>
-                </div>`;
-            }
-            content.innerHTML = html;
-        }
-
-        async function completeTask(id, btn) {
-            await fetch(`/api/tasks/${id}/complete`, { method: 'PATCH' });
-            btn.parentElement.style.opacity = '0.3';
-            btn.parentElement.style.textDecoration = 'line-through';
-        }
-
-        // --- Expenses ---
-        async function loadExpenseSummary() {
-            const modal = document.getElementById('modal');
-            const title = document.getElementById('modalTitle');
-            const content = document.getElementById('modalContent');
-
-            title.textContent = 'Expense Summary';
-            content.textContent = 'Loading...';
-            modal.classList.add('active');
-
-            const res = await fetch('/api/expenses/summary');
-            const data = await res.json();
-
-            if (data.count === 0) {
-                content.textContent = 'No expenses tracked yet.';
-                return;
-            }
-
-            let html = `<div style="font-size:32px;font-weight:700;color:var(--accent);margin-bottom:16px">$${data.total.toFixed(2)}</div>`;
-            html += `<div style="font-size:13px;color:var(--text-dim);margin-bottom:12px">${data.count} expenses</div>`;
-
-            const sorted = Object.entries(data.by_category).sort((a, b) => b[1] - a[1]);
-            for (const [cat, amount] of sorted) {
-                const pct = ((amount / data.total) * 100).toFixed(0);
-                html += `<div style="display:flex;align-items:center;gap:8px;padding:6px 0">
-                    <span style="flex:1">${cat}</span>
-                    <span style="font-weight:600">$${amount.toFixed(2)}</span>
-                    <span style="font-size:12px;color:var(--text-dim);width:40px;text-align:right">${pct}%</span>
-                </div>
-                <div style="height:4px;background:var(--surface2);border-radius:2px;margin-bottom:8px">
-                    <div style="height:4px;background:var(--accent);border-radius:2px;width:${pct}%"></div>
-                </div>`;
-            }
-            content.innerHTML = html;
+            document.getElementById('modalContent').textContent = data.review;
         }
 
         // --- Init ---
-        loadStats();
-        loadNotes();
+        loadWidgets();
     </script>
 </body>
 </html>
