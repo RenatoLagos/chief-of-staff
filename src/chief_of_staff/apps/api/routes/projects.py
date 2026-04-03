@@ -242,3 +242,89 @@ async def update_status(request: Request, project_id: UUID, status: str) -> dict
         )
         await uow.commit()
     return {"status": status}
+
+
+# --- Archived projects ---
+
+@router.get("/archived/list", response_model=list[ProjectOut])
+async def list_archived(request: Request) -> list[ProjectOut]:
+    sf = request.app.state.session_factory
+    uow = SQLAlchemyUnitOfWork(sf)
+    async with uow:
+        projects = (await uow._session.execute(
+            select(ProjectRow).where(ProjectRow.project_status == "archived")
+            .order_by(ProjectRow.created_at.desc()).limit(50)
+        )).scalars().all()
+    return [
+        ProjectOut(
+            id=p.id, note_id=p.note_id, project_name=p.project_name,
+            project_status=p.project_status, summary=p.summary,
+            idea_note_id=p.idea_note_id, created_at=p.created_at,
+            task_count=0, expense_total=0,
+        )
+        for p in projects
+    ]
+
+
+# --- Project features/notes ---
+
+@router.get("/{project_id}/features")
+async def get_project_features(request: Request, project_id: UUID) -> list[dict]:
+    """Get notes linked to a project (via note_id or source_message_id)."""
+    sf = request.app.state.session_factory
+    uow = SQLAlchemyUnitOfWork(sf)
+    async with uow:
+        # Get the project's note_id
+        project = (await uow._session.execute(
+            select(ProjectRow).where(ProjectRow.id == project_id)
+        )).scalar_one_or_none()
+        if not project:
+            return []
+
+        # Find notes that reference this project's note_id
+        from sqlalchemy import or_
+        notes = (await uow._session.execute(
+            select(NoteRow).where(
+                or_(
+                    NoteRow.source_message_id == project.note_id,
+                    NoteRow.id == project.note_id,
+                ),
+                NoteRow.status == "active",
+            ).order_by(NoteRow.created_at.desc()).limit(50)
+        )).scalars().all()
+
+    return [
+        {
+            "id": str(n.id),
+            "title": n.title,
+            "body": n.body[:300],
+            "note_type": n.note_type,
+            "created_at": n.created_at.isoformat(),
+        }
+        for n in notes
+    ]
+
+
+@router.post("/{project_id}/features")
+async def add_feature_to_project(request: Request, project_id: UUID, title: str, body: str = "") -> dict:
+    """Add a feature/note linked to a project."""
+    sf = request.app.state.session_factory
+    uow = SQLAlchemyUnitOfWork(sf)
+    async with uow:
+        project = (await uow._session.execute(
+            select(ProjectRow).where(ProjectRow.id == project_id)
+        )).scalar_one_or_none()
+        if not project:
+            return {"error": "Project not found"}
+
+        note_id = new_id()
+        uow._session.add(NoteRow(
+            id=note_id,
+            title=title,
+            body=body or title,
+            note_type="reference",
+            status="active",
+            source_message_id=project.note_id,
+        ))
+        await uow.commit()
+    return {"note_id": str(note_id), "title": title}

@@ -60,9 +60,17 @@
 
     <div id="listView">
         <div class="project-list" id="projectList"><div class="empty">Loading...</div></div>
+        <div class="detail-section" id="archivedSection" style="display:none">
+            <div class="section-header"><h2>Archived</h2></div>
+            <div id="archivedList"></div>
+        </div>
     </div>
 
     <div id="detailView" style="display:none">
+        <div class="detail-section">
+            <h2>Features / Notes</h2>
+            <div id="featureList"></div>
+        </div>
         <div class="detail-section">
             <h2>KPI Metrics</h2>
             <div id="metricsList"></div>
@@ -100,10 +108,40 @@
                     <div class="stats">
                         <span>Tasks: ${p.task_count}</span>
                         <span>Expenses: $${fmt(p.expense_total)}</span>
-                        <button onclick="event.stopPropagation();deleteProject('${p.id}')" style="margin-left:auto;background:none;border:none;color:var(--text-dim);cursor:pointer;font-size:12px;">Delete</button>
+                        <button onclick="event.stopPropagation();archiveProject('${p.id}')" style="margin-left:auto;background:none;border:none;color:var(--text-dim);cursor:pointer;font-size:12px;">Archive</button>
+                        <button onclick="event.stopPropagation();deleteProject('${p.id}')" style="background:none;border:none;color:var(--text-dim);cursor:pointer;font-size:12px;">Delete</button>
                     </div>
                 </div>
             `).join('');
+
+            // Load archived
+            const aRes = await fetch('/api/projects/archived/list');
+            const archived = await aRes.json();
+            const aSection = document.getElementById('archivedSection');
+            const aEl = document.getElementById('archivedList');
+            if (archived.length > 0) {
+                aSection.style.display = '';
+                aEl.innerHTML = archived.map(p => `
+                    <div class="project-card" style="opacity:0.6;border-left-color:var(--text-dim)">
+                        <div class="top">
+                            <span class="name">${escHtml(p.project_name)}</span>
+                            <button onclick="restoreProject('${p.id}')" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:12px;">Restore</button>
+                        </div>
+                    </div>
+                `).join('');
+            } else {
+                aSection.style.display = 'none';
+            }
+        }
+
+        async function archiveProject(id) {
+            await fetch(`/api/projects/${id}/status?status=archived`, { method: 'PATCH' });
+            loadProjects();
+        }
+
+        async function restoreProject(id) {
+            await fetch(`/api/projects/${id}/status?status=active`, { method: 'PATCH' });
+            loadProjects();
         }
 
         async function deleteProject(id) {
@@ -132,6 +170,45 @@
             document.getElementById('pageTitle').textContent = data.project.project_name;
 
             renderMetrics(data.metrics);
+            loadFeatures(id);
+        }
+
+        async function loadFeatures(projectId) {
+            const res = await fetch(`/api/projects/${projectId}/features`);
+            const features = await res.json();
+            const el = document.getElementById('featureList');
+            if (!features.length) {
+                el.innerHTML = '<div style="color:var(--text-dim);font-size:13px">No features linked. Add via the + button below.</div>';
+            } else {
+                el.innerHTML = features.map(f => {
+                    const date = new Date(f.created_at).toLocaleDateString('en', {month:'short', day:'numeric'});
+                    return `<div style="background:var(--surface);border-radius:var(--radius);padding:10px 14px;margin-bottom:6px;border-left:3px solid var(--accent)">
+                        <div style="font-size:14px;font-weight:500">${escHtml(f.title)}</div>
+                        <div style="font-size:12px;color:var(--text-dim);margin-top:4px">${escHtml(f.body)}</div>
+                        <div style="font-size:11px;color:var(--text-dim);margin-top:4px">${f.note_type} · ${date}</div>
+                    </div>`;
+                }).join('');
+            }
+            el.innerHTML += '<button class="add-btn" onclick="showAddFeature()">+ Add Feature</button>';
+        }
+
+        function showAddFeature() {
+            document.getElementById('modalContent').innerHTML = \`
+                <h2>Add Feature</h2>
+                <label>Title</label><input id="fTitle" placeholder="Feature name">
+                <label>Description</label><input id="fBody" placeholder="What it does">
+                <div class="btn-row"><button class="btn-cancel" onclick="closeModal()">Cancel</button><button class="btn-save" onclick="saveFeature()">Save</button></div>
+            \`;
+            document.getElementById('modal').classList.add('active');
+        }
+
+        async function saveFeature() {
+            const title = document.getElementById('fTitle').value;
+            const body = document.getElementById('fBody').value;
+            if (!title) return;
+            await fetch(\`/api/projects/\${currentProjectId}/features?title=\${encodeURIComponent(title)}&body=\${encodeURIComponent(body)}\`, { method: 'POST' });
+            closeModal();
+            loadFeatures(currentProjectId);
         }
 
         function renderMetrics(metrics) {
