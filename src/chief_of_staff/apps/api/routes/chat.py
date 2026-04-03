@@ -16,6 +16,7 @@ from chief_of_staff.domain.services.memory import MemoryService
 from chief_of_staff.domain.services.orchestrator import ConversationHistory, OrchestratorService
 from chief_of_staff.domain.services.specialist import SpecialistService
 from chief_of_staff.apps.api.routes.conversations import auto_title, save_message, load_history_from_db
+from chief_of_staff.domain.services.notifications import notification_manager
 from chief_of_staff.infra.audio.openai_tts import OpenAITextToSpeech
 from chief_of_staff.infra.audio.whisper import WhisperTranscriber
 from chief_of_staff.infra.database.repositories.unit_of_work import SQLAlchemyUnitOfWork
@@ -33,6 +34,7 @@ _http_history = ConversationHistory(max_turns=20)
 @router.websocket("/ws/chat")
 async def chat_ws(websocket: WebSocket) -> None:
     await websocket.accept()
+    notification_manager.register(websocket)
 
     app = websocket.app
     session_factory = app.state.session_factory
@@ -226,6 +228,8 @@ async def chat_ws(websocket: WebSocket) -> None:
     except Exception:
         logger.exception("ws_error")
         await websocket.close(code=1011)
+    finally:
+        notification_manager.unregister(websocket)
 
 
 async def _send_status(websocket: WebSocket, message: str) -> None:

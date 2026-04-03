@@ -48,7 +48,16 @@ async def _run() -> None:
     server = uvicorn.Server(config)
 
     logger.info("starting_server", host=settings.api_host, port=settings.api_port)
-    await server.serve()
+
+    # Start background notification worker
+    from chief_of_staff.domain.services.notifications import background_worker
+    worker_task = asyncio.create_task(background_worker(app.state.session_factory))
+
+    try:
+        await server.serve()
+    finally:
+        worker_task.cancel()
+        await worker_task
 
 
 def main() -> None:
