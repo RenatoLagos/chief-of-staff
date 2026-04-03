@@ -49,15 +49,23 @@ async def _run() -> None:
 
     logger.info("starting_server", host=settings.api_host, port=settings.api_port)
 
-    # Start background notification worker
+    # Create session factory for the background worker (independent of lifespan)
+    from chief_of_staff.infra.database.engine import build_engine, build_session_factory
     from chief_of_staff.domain.services.notifications import background_worker
-    worker_task = asyncio.create_task(background_worker(app.state.session_factory))
+
+    worker_engine = build_engine(settings.database_url, pool_size=2)
+    worker_sf = build_session_factory(worker_engine)
+    worker_task = asyncio.create_task(background_worker(worker_sf))
 
     try:
         await server.serve()
     finally:
         worker_task.cancel()
-        await worker_task
+        try:
+            await worker_task
+        except asyncio.CancelledError:
+            pass
+        await worker_engine.dispose()
 
 
 def main() -> None:
