@@ -8,7 +8,7 @@ import structlog
 from fastapi import APIRouter, Request, UploadFile, WebSocket, WebSocketDisconnect
 
 from chief_of_staff.domain.models.event import EventStatus
-from chief_of_staff.domain.models.intent import Action
+from chief_of_staff.domain.models.intent import Action, Category, Intent
 from chief_of_staff.domain.models.message import Channel
 from chief_of_staff.domain.services.classifier import ClassifierService
 from chief_of_staff.domain.services.ingest import IngestService
@@ -380,4 +380,141 @@ async def upload_audio(request: Request, file: UploadFile, conversation_id: str 
             "action": intent.action.value,
             "category": intent.category.value,
         },
+    }
+
+
+@router.post("/api/image")
+async def upload_image(request: Request, file: UploadFile, conversation_id: str | None = None) -> dict:
+    """HTTP endpoint for uploading images — analyzed by GPT-5.4 vision."""
+    from chief_of_staff.domain.services.vision import VisionService
+    from chief_of_staff.domain.models.event import Event, EventType
+
+    app = request.app
+    session_factory = app.state.session_factory
+    orchestrator = app.state.orchestrator
+    embeddings = app.state.embeddings
+    tts = app.state.tts
+    settings = app.state.settings
+
+    image_bytes = await file.read()
+    mime = file.content_type or "image/jpeg"
+
+    # Analyze image with GPT-5.4 vision
+    vision = VisionService(api_key=settings.openai_api_key.get_secret_value())
+    analysis = await vision.analyze(image_bytes, mime_type=mime)
+
+    # Create event for the image
+    from chief_of_staff.domain.models.base import new_id as gen_id
+    event_id = gen_id()
+    uow_event = SQLAlchemyUnitOfWork(session_factory)
+    async with uow_event:
+        from chief_of_staff.infra.database.orm import EventRow, MessageRow
+        uow_event._session.add(EventRow(
+            id=event_id,
+            source="pwa",
+            source_message_id=f"pwa-image-{datetime.now(UTC).timestamp()}",
+            event_type="audio_file",  # reuse for images
+            raw_payload_json={
+                "source": "pwa",
+                "image_size": len(image_bytes),
+                "mime_type": mime,
+                "image_type": analysis.get("image_type"),
+            },
+            status="received",
+        ))
+        uow_event._session.add(MessageRow(
+            id=gen_id(),
+            event_id=event_id,
+            channel="api",
+            user_text=analysis.get("extracted_text", ""),
+            message_kind="photo",
+        ))
+        await uow_event.commit()
+
+    # Build a note from the analysis
+    suggested_note = analysis.get("suggested_note", {})
+    note_title = suggested_note.get("title", "Image")
+    note_body = suggested_note.get("body", analysis.get("summary", ""))
+
+    # Map suggested_category to Intent
+    category_value = analysis.get("suggested_category", "uncategorized")
+    try:
+        from chief_of_staff.domain.models.intent import Category
+        category = Category(category_value)
+    except ValueError:
+        category = Category.UNCATEGORIZED
+
+    intent = Intent(
+        action=Action.STORE,
+        category=category,
+        confidence=0.9,
+        reasoning=f"Image analysis: {analysis.get('image_type', 'photo')}",
+        extracted=analysis.get("extracted_data") if isinstance(analysis.get("extracted_data"), dict) else {},
+    )
+
+    # Store as note + embedding
+    memory_uow = SQLAlchemyUnitOfWork(session_factory)
+    mem_svc = MemoryService(uow=memory_uow, embeddings=embeddings)
+    note = await mem_svc.store(
+        text=f"{note_title}\n\n{note_body}",
+        intent=intent,
+        source_message_id=event_id,
+    )
+
+    # Process specialist data (e.g. expense from receipt)
+    specialist_uow = SQLAlchemyUnitOfWork(session_factory)
+    specialist = SpecialistService(uow=specialist_uow)
+    await specialist.process(note, intent)
+
+    # Mark event processed
+    uow_done = SQLAlchemyUnitOfWork(session_factory)
+    async with uow_done:
+        await uow_done.events.update_status(event_id, EventStatus.PROCESSED)
+        await uow_done.commit()
+
+    # Generate response
+    user_text_for_response = f"I sent you an image: {analysis.get('summary', 'an image')}"
+    _http_history.add_user(user_text_for_response)
+    response = await orchestrator.respond(user_text_for_response, intent, None, _http_history)
+    _http_history.add_assistant(response.text)
+
+    # Persist to conversation
+    import uuid as _uuid
+    conv_id = None
+    if conversation_id:
+        try:
+            conv_id = _uuid.UUID(conversation_id)
+        except ValueError:
+            pass
+    if conv_id is None:
+        from chief_of_staff.infra.database.orm import ConversationRow
+        conv_id = gen_id()
+        uow_conv = SQLAlchemyUnitOfWork(session_factory)
+        async with uow_conv:
+            uow_conv._session.add(ConversationRow(id=conv_id))
+            await uow_conv.commit()
+
+    await save_message(session_factory, conv_id, "user", f"[IMAGE] {analysis.get('summary', '')}")
+    await save_message(session_factory, conv_id, "assistant", response.text)
+
+    if not conversation_id:
+        await auto_title(session_factory, conv_id, request.app.state.classifier._llm, note_title)
+
+    # TTS
+    audio_b64 = None
+    try:
+        tts_bytes = await tts.synthesize(response.text)
+        audio_b64 = base64.b64encode(tts_bytes).decode()
+    except Exception:
+        logger.exception("tts_failed")
+
+    return {
+        "event_id": event_id.hex[:8],
+        "image_type": analysis.get("image_type"),
+        "summary": analysis.get("summary"),
+        "extracted_text": analysis.get("extracted_text"),
+        "extracted_data": analysis.get("extracted_data"),
+        "message": response.text,
+        "audio": audio_b64,
+        "conversation_id": str(conv_id),
     }

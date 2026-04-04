@@ -249,6 +249,10 @@
             <button onclick="cancelRecording()" style="margin-left:auto;background:none;border:none;color:var(--accent-red);font-size:16px;cursor:pointer;padding:0 4px;">✕</button>
         </div>
         <textarea id="textInput" rows="1" placeholder="Type a message..."></textarea>
+        <input type="file" id="imageInput" accept="image/*" capture="environment" style="display:none" onchange="handleImage(event)">
+        <button class="chat-btn" id="imageBtn" title="Upload image" onclick="document.getElementById('imageInput').click()">
+            <svg viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>
+        </button>
         <button class="chat-btn" id="recordBtn" title="Hold to record">
             <svg viewBox="0 0 24 24"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm-1-9c0-.55.45-1 1-1s1 .45 1 1v6c0 .55-.45 1-1 1s-1-.45-1-1V5zm6 6c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/></svg>
         </button>
@@ -551,6 +555,53 @@
                 if (blob.size > 0) {
                     await sendAudio(blob);
                 }
+            }
+        }
+
+        // --- Image upload ---
+        async function handleImage(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            event.target.value = '';
+
+            addMessage(`[IMAGE] ${file.name}`, 'user', new Date().toISOString());
+            updateStatus('Analyzing image...');
+
+            try {
+                const formData = new FormData();
+                formData.append('file', file);
+
+                const url = currentConvId
+                    ? `/api/image?conversation_id=${currentConvId}`
+                    : '/api/image';
+                const res = await fetch(url, { method: 'POST', body: formData });
+                removeStatus();
+
+                if (!res.ok) {
+                    addMessage('Failed to analyze image.', 'bot');
+                    return;
+                }
+
+                const data = await res.json();
+
+                if (data.conversation_id && !currentConvId) {
+                    currentConvId = data.conversation_id;
+                }
+
+                // Show extracted info
+                if (data.image_type) {
+                    addMessage(`[${data.image_type.toUpperCase()}] ${data.summary || ''}`, 'status');
+                }
+
+                addMessage(data.message, 'bot', new Date().toISOString());
+
+                if (data.audio) {
+                    playAudio(data.audio);
+                }
+            } catch (err) {
+                console.error('Image upload failed:', err);
+                removeStatus();
+                addMessage('Failed to upload image. Try again.', 'bot');
             }
         }
 
