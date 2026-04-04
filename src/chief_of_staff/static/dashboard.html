@@ -20,6 +20,7 @@
             <a href="/projects.html">Projects</a>
             <a href="/finance.html">Finance</a>
             <a href="/fitness.html">Fitness</a>
+            <a href="/entities.html">Graph</a>
         </div>
     </nav>
 
@@ -97,6 +98,15 @@
                 <div style="margin-top:var(--sp-4);color:var(--text-3);font-family:var(--font-mono);font-size:10px">GCAL INTEGRATION PENDING</div>
             </div>
         </div>
+
+        <div class="m-widget" style="border-left:2px solid var(--accent-teal)">
+            <div class="m-widget-header" style="border-left:2px solid var(--accent-teal)">
+                <span class="m-widget-id" style="color:var(--accent-teal)">MOD::ENTITIES</span>
+                <span class="m-widget-title">Knowledge Graph</span>
+            </div>
+            <div class="m-widget-body" id="wEntities"><div class="m-loading">LOADING</div></div>
+            <div class="m-widget-footer"><a href="/entities.html" class="m-widget-link">FULL GRAPH →</a></div>
+        </div>
     </div>
 
     <!-- Notes Browser (hidden by default) -->
@@ -157,15 +167,16 @@
 
         // --- Widget data loading ---
         async function loadWidgets() {
-            const [tasksR, fitnessR, expensesR, projectsR, ideasR] = await Promise.all([
+            const [tasksR, fitnessR, expensesR, projectsR, ideasR, entitiesR] = await Promise.all([
                 fetch('/api/tasks?status=pending'),
                 fetch('/api/fitness/overview'),
                 fetch('/api/expenses/summary'),
                 fetch('/api/projects'),
                 fetch('/api/notes?note_type=idea'),
+                fetch('/api/entities?limit=8'),
             ]);
-            const [tasks, fitness, expenses, projects, ideas] = await Promise.all([
-                tasksR.json(), fitnessR.json(), expensesR.json(), projectsR.json(), ideasR.json(),
+            const [tasks, fitness, expenses, projects, ideas, entities] = await Promise.all([
+                tasksR.json(), fitnessR.json(), expensesR.json(), projectsR.json(), ideasR.json(), entitiesR.json(),
             ]);
 
             // Tasks widget
@@ -217,6 +228,19 @@
             iEl.innerHTML = '<div class="m-widget-big m-magenta">' + ideaNotes.length + '</div><div class="m-widget-sublabel">IDEAS IN PIPELINE</div>';
             if (ideaNotes.length > 0) {
                 iEl.innerHTML += '<div style="margin-top:var(--sp-3)">' + ideaNotes.slice(0,3).map(n => '<div class="m-widget-item"><span class="m-widget-item-title">' + escHtml(n.title) + '</span></div>').join('') + '</div>';
+            }
+
+            // Entities widget
+            const enEl = document.getElementById('wEntities');
+            if (!entities || !entities.length) {
+                enEl.innerHTML = '<div style="color:var(--text-3);font-size:11px">NO ENTITIES EXTRACTED</div>';
+            } else {
+                enEl.innerHTML = entities.map(e =>
+                    '<div class="m-widget-item" style="cursor:pointer" onclick="location.href=\'/entities.html\'">' +
+                        '<span class="m-widget-item-title">' + escHtml(e.name) + '</span>' +
+                        '<span class="m-widget-item-meta">' + e.entity_type.toUpperCase() + ' · ' + e.mention_count + 'x</span>' +
+                    '</div>'
+                ).join('');
             }
         }
 
