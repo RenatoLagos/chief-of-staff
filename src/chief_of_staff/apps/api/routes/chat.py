@@ -215,17 +215,18 @@ async def chat_ws(websocket: WebSocket) -> None:
                 # Get response — use multi-agent for QUERY, simple orchestrator otherwise
                 history.add_user(user_text)
                 response_text = ""
+                agent_meta: dict | None = None
                 if intent.action == Action.QUERY:
                     try:
                         multi_agent = app.state.multi_agent
                         agent_result = await multi_agent.run(user_text, history=None)
                         response_text = agent_result.text
-                        logger.info(
-                            "multi_agent_response",
-                            agent=agent_result.agent_name,
-                            chain=agent_result.handoff_chain,
-                            tools=agent_result.tools_used,
-                        )
+                        agent_meta = {
+                            "agent": agent_result.agent_name,
+                            "chain": agent_result.handoff_chain,
+                            "tools": agent_result.tools_used,
+                        }
+                        logger.info("multi_agent_response", **agent_meta)
                     except Exception:
                         logger.exception("multi_agent_failed")
                         result = await orchestrator.respond(user_text, intent, memory_context, history)
@@ -248,7 +249,7 @@ async def chat_ws(websocket: WebSocket) -> None:
                         "type": "conversation_titled", "conversation_id": str(conv_id), "title": title
                     }))
 
-                await _send_reply(websocket, tts, response_text, event_id_hex)
+                await _send_reply(websocket, tts, response_text, event_id_hex, agent_meta)
 
     except WebSocketDisconnect:
         logger.info("ws_disconnected", client=websocket.client)
@@ -268,6 +269,7 @@ async def _send_reply(
     tts: OpenAITextToSpeech,
     text: str,
     event_id: str,
+    agent_meta: dict | None = None,
 ) -> None:
     try:
         audio_bytes = await tts.synthesize(text)
@@ -280,6 +282,7 @@ async def _send_reply(
         json.dumps(
             {
                 "type": "reply",
+                "agent_meta": agent_meta,
                 "event_id": event_id,
                 "message": text,
                 "audio": audio_b64,
@@ -367,16 +370,18 @@ async def upload_audio(request: Request, file: UploadFile, conversation_id: str 
 
     # Respond — multi-agent for QUERY, simple orchestrator otherwise
     _http_history.add_user(user_text)
+    agent_meta = None
     if intent.action == Action.QUERY:
         try:
             multi_agent = request.app.state.multi_agent
             agent_result = await multi_agent.run(user_text, history=None)
             response_text_final = agent_result.text
-            logger.info(
-                "multi_agent_response",
-                agent=agent_result.agent_name,
-                chain=agent_result.handoff_chain,
-            )
+            agent_meta = {
+                "agent": agent_result.agent_name,
+                "chain": agent_result.handoff_chain,
+                "tools": agent_result.tools_used,
+            }
+            logger.info("multi_agent_response", **agent_meta)
         except Exception:
             logger.exception("multi_agent_failed")
             response = await orchestrator.respond(user_text, intent, memory_context, _http_history)
@@ -430,6 +435,7 @@ async def upload_audio(request: Request, file: UploadFile, conversation_id: str 
         "message": response.text,
         "audio": audio_b64,
         "conversation_id": str(conv_id),
+        "agent_meta": agent_meta,
         "intent": {
             "action": intent.action.value,
             "category": intent.category.value,
