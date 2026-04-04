@@ -80,6 +80,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.embeddings = OpenAIEmbeddings(api_key=openai_key)
         app.state.settings = settings
 
+        # Multi-agent orchestrator for analytical queries
+        from chief_of_staff.domain.services.agents.orchestrator_v2 import MultiAgentOrchestrator
+        app.state.multi_agent = MultiAgentOrchestrator(
+            openai_api_key=openai_key,
+            session_factory=app.state.session_factory,
+            router_model="gpt-4o-mini",
+            agent_model="gpt-4o",
+        )
+
         logger.info("app_started", api_port=settings.api_port)
         yield
         await engine.dispose()

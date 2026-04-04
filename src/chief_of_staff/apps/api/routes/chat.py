@@ -212,14 +212,33 @@ async def chat_ws(websocket: WebSocket) -> None:
                         "type": "conversation_created", "conversation_id": str(conv_id)
                     }))
 
-                # Get Jarvis response (with conversation history + memory context)
+                # Get response — use multi-agent for QUERY, simple orchestrator otherwise
                 history.add_user(user_text)
-                result = await orchestrator.respond(user_text, intent, memory_context, history)
-                history.add_assistant(result.text)
+                response_text = ""
+                if intent.action == Action.QUERY:
+                    try:
+                        multi_agent = app.state.multi_agent
+                        agent_result = await multi_agent.run(user_text, history=None)
+                        response_text = agent_result.text
+                        logger.info(
+                            "multi_agent_response",
+                            agent=agent_result.agent_name,
+                            chain=agent_result.handoff_chain,
+                            tools=agent_result.tools_used,
+                        )
+                    except Exception:
+                        logger.exception("multi_agent_failed")
+                        result = await orchestrator.respond(user_text, intent, memory_context, history)
+                        response_text = result.text
+                else:
+                    result = await orchestrator.respond(user_text, intent, memory_context, history)
+                    response_text = result.text
+
+                history.add_assistant(response_text)
 
                 # Persist to DB
                 await save_message(session_factory, conv_id, "user", user_text)
-                await save_message(session_factory, conv_id, "assistant", result.text)
+                await save_message(session_factory, conv_id, "assistant", response_text)
 
                 # Auto-title after first message
                 if is_first_message:
@@ -229,7 +248,7 @@ async def chat_ws(websocket: WebSocket) -> None:
                         "type": "conversation_titled", "conversation_id": str(conv_id), "title": title
                     }))
 
-                await _send_reply(websocket, tts, result.text, event_id_hex)
+                await _send_reply(websocket, tts, response_text, event_id_hex)
 
     except WebSocketDisconnect:
         logger.info("ws_disconnected", client=websocket.client)
@@ -346,10 +365,31 @@ async def upload_audio(request: Request, file: UploadFile, conversation_id: str 
         mem_svc = MemoryService(uow=memory_uow, embeddings=embeddings)
         memory_context = await mem_svc.search(user_text, limit=5)
 
-    # Respond with conversation history
+    # Respond — multi-agent for QUERY, simple orchestrator otherwise
     _http_history.add_user(user_text)
-    response = await orchestrator.respond(user_text, intent, memory_context, _http_history)
-    _http_history.add_assistant(response.text)
+    if intent.action == Action.QUERY:
+        try:
+            multi_agent = request.app.state.multi_agent
+            agent_result = await multi_agent.run(user_text, history=None)
+            response_text_final = agent_result.text
+            logger.info(
+                "multi_agent_response",
+                agent=agent_result.agent_name,
+                chain=agent_result.handoff_chain,
+            )
+        except Exception:
+            logger.exception("multi_agent_failed")
+            response = await orchestrator.respond(user_text, intent, memory_context, _http_history)
+            response_text_final = response.text
+    else:
+        response = await orchestrator.respond(user_text, intent, memory_context, _http_history)
+        response_text_final = response.text
+
+    _http_history.add_assistant(response_text_final)
+    # Create a lightweight object for compatibility with downstream code
+    class _R: pass
+    response = _R()
+    response.text = response_text_final
 
     # Persist conversation
     import uuid as _uuid
