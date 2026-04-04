@@ -244,14 +244,34 @@
             } else {
                 el.innerHTML = features.map(f => {
                     const date = new Date(f.created_at).toLocaleDateString('en', {month:'short', day:'numeric'});
-                    return `<div class="m-panel feature-item">
-                        <div class="feature-title">${escHtml(f.title)}</div>
-                        <div class="feature-body">${escHtml(f.body)}</div>
-                        <div class="feature-meta">${f.note_type} &middot; ${date}</div>
+                    const isDone = f.status === 'done';
+                    const checked = isDone ? 'done' : '';
+                    const checkMark = isDone ? '✓' : '';
+                    const opacity = isDone ? 'opacity:0.45;' : '';
+                    const strike = isDone ? 'text-decoration:line-through;' : '';
+                    return `<div class="m-panel feature-item" style="${opacity}display:flex;align-items:flex-start;gap:var(--sp-3)">
+                        <button class="m-check ${checked}" onclick="toggleFeatureDone('${f.id}')" style="margin-top:2px">${checkMark}</button>
+                        <div style="flex:1;min-width:0">
+                            <div class="feature-title" style="${strike}">${escHtml(f.title)}</div>
+                            <div class="feature-body" style="${strike}">${escHtml(f.body)}</div>
+                            <div class="feature-meta">${f.note_type} &middot; ${date}</div>
+                        </div>
+                        <button class="m-btn m-btn-sm m-btn-danger" onclick="deleteFeature('${f.id}')">✕</button>
                     </div>`;
                 }).join('');
             }
             el.innerHTML += '<button class="m-btn" style="width:100%;margin-top:var(--sp-2)" onclick="showAddFeature()">+ Add Feature</button>';
+        }
+
+        async function toggleFeatureDone(noteId) {
+            await fetch('/api/projects/features/' + noteId + '/toggle-done', { method: 'PATCH' });
+            loadFeatures(currentProjectId);
+        }
+
+        async function deleteFeature(noteId) {
+            if (!confirm('Delete this feature?')) return;
+            await fetch('/api/projects/features/' + noteId, { method: 'DELETE' });
+            loadFeatures(currentProjectId);
         }
 
         function showAddFeature() {

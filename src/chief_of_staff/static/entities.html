@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#050607">
+    <title>Knowledge Graph — Chief of Staff</title>
+    <link rel="stylesheet" href="/marathon-tokens.css">
+    <link rel="stylesheet" href="/marathon-components.css">
+    <style>
+        body { padding-bottom: 40px; }
+        .ent-layout { display: grid; grid-template-columns: 1fr; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); }
+        @media (min-width: 800px) { .ent-layout { grid-template-columns: 280px 1fr; } }
+
+        .ent-list { display: flex; flex-direction: column; gap: var(--sp-1); }
+        .ent-item {
+            display: flex; align-items: center; gap: var(--sp-2);
+            padding: var(--sp-2) var(--sp-3);
+            background: var(--surface-0); border: 1px solid var(--line-subtle);
+            border-radius: var(--r-sm); cursor: pointer;
+            transition: all var(--dur-fast) var(--ease-sharp);
+        }
+        .ent-item:hover { border-color: var(--line-strong); background: var(--surface-1); }
+        .ent-item.active { border-left: 2px solid var(--accent-lime); background: var(--surface-2); }
+        .ent-name { flex: 1; font-size: 13px; }
+        .ent-type { font-family: var(--font-mono); font-size: 9px; color: var(--text-3); text-transform: uppercase; }
+        .ent-count { font-family: var(--font-mono); font-size: 10px; color: var(--accent-teal); }
+
+        .ent-detail { }
+        .ent-title {
+            font-family: var(--font-display); font-size: 28px; font-weight: 700;
+            color: var(--text-0); margin-bottom: 2px;
+        }
+        .ent-subtitle { font-family: var(--font-mono); font-size: 11px; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.08em; }
+
+        .conn-list { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-4); }
+        .conn-chip {
+            padding: var(--sp-2) var(--sp-3);
+            background: var(--surface-1); border: 1px solid var(--line-subtle);
+            border-radius: var(--r-sm); cursor: pointer;
+            transition: all var(--dur-fast) var(--ease-sharp);
+        }
+        .conn-chip:hover { border-color: var(--accent-teal); }
+        .conn-rel { font-family: var(--font-mono); font-size: 9px; color: var(--text-3); text-transform: uppercase; }
+        .conn-name { font-size: 13px; font-weight: 500; margin-top: 2px; }
+
+        .note-item {
+            background: var(--surface-0); border: 1px solid var(--line-subtle);
+            border-left: 2px solid var(--accent-cyan);
+            border-radius: var(--r-md); padding: var(--sp-3);
+            margin-bottom: var(--sp-2);
+        }
+        .note-type { font-family: var(--font-mono); font-size: 9px; color: var(--text-3); text-transform: uppercase; }
+        .note-title { font-size: 14px; font-weight: 500; margin-top: 2px; }
+        .note-body { font-size: 12px; color: var(--text-2); margin-top: var(--sp-1); }
+        .note-date { font-family: var(--font-mono); font-size: 10px; color: var(--text-3); margin-top: var(--sp-1); }
+
+        .search-box {
+            width: 100%; background: var(--surface-2); border: 1px solid var(--line-subtle);
+            border-radius: var(--r-sm); padding: var(--sp-2) var(--sp-3);
+            color: var(--text-0); font-family: var(--font-mono); font-size: 12px;
+            outline: none; margin-bottom: var(--sp-3);
+        }
+        .search-box:focus { border-color: var(--accent-teal); }
+    </style>
+</head>
+<body>
+    <nav class="m-nav">
+        <span class="m-nav-title">Knowledge Graph</span>
+        <div class="m-nav-links">
+            <a href="/">Chat</a>
+            <a href="/planner.html">Planner</a>
+            <a href="/projects.html">Projects</a>
+            <a href="/finance.html">Finance</a>
+            <a href="/fitness.html">Fitness</a>
+            <a href="/dashboard.html">Dashboard</a>
+        </div>
+    </nav>
+
+    <div class="ent-layout">
+        <div>
+            <span class="m-panel-id">MOD::ENTITIES</span>
+            <input type="text" class="search-box" id="searchBox" placeholder="Search entities..." oninput="handleSearch()">
+            <div class="ent-list" id="entList"><div class="m-loading">LOADING</div></div>
+        </div>
+
+        <div class="ent-detail" id="detailPane">
+            <div class="m-empty">Select an entity to explore its connections</div>
+        </div>
+    </div>
+
+    <script>
+        let allEntities = [];
+        let currentId = null;
+
+        function escHtml(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+        async function loadEntities() {
+            const res = await fetch('/api/entities');
+            allEntities = await res.json();
+            renderList(allEntities);
+        }
+
+        function renderList(entities) {
+            const el = document.getElementById('entList');
+            if (!entities.length) {
+                el.innerHTML = '<div class="m-empty">No entities yet. Talk to your Chief of Staff.</div>';
+                return;
+            }
+            el.innerHTML = entities.map(e => `
+                <div class="ent-item ${e.id === currentId ? 'active' : ''}" onclick="loadEntity('${e.id}')">
+                    <span class="ent-name">${escHtml(e.name)}</span>
+                    <span class="ent-type">${e.entity_type}</span>
+                    <span class="ent-count">${e.mention_count}x</span>
+                </div>
+            `).join('');
+        }
+
+        function handleSearch() {
+            const q = document.getElementById('searchBox').value.toLowerCase().trim();
+            if (!q) { renderList(allEntities); return; }
+            renderList(allEntities.filter(e => e.canonical_name.includes(q)));
+        }
+
+        async function loadEntity(id) {
+            currentId = id;
+            renderList(allEntities);
+
+            const detail = document.getElementById('detailPane');
+            detail.innerHTML = '<div class="m-loading">LOADING</div>';
+
+            const res = await fetch('/api/entities/' + id);
+            const data = await res.json();
+            const ent = data.entity;
+
+            let html = '<div class="ent-title">' + escHtml(ent.name) + '</div>';
+            html += '<div class="ent-subtitle">' + ent.entity_type + ' · ' + ent.mention_count + ' MENTIONS</div>';
+
+            if (data.connections && data.connections.length > 0) {
+                html += '<span class="m-panel-id" style="display:block;margin-top:var(--sp-5);margin-bottom:var(--sp-2)">MOD::CONNECTIONS</span>';
+                html += '<div class="conn-list">';
+                for (const c of data.connections) {
+                    html += '<div class="conn-chip" onclick="loadEntity(\'' + c.target_id + '\')">';
+                    html += '<div class="conn-rel">' + c.relation_type + '</div>';
+                    html += '<div class="conn-name">' + escHtml(c.target_name) + '</div>';
+                    html += '</div>';
+                }
+                html += '</div>';
+            }
+
+            if (data.related_notes && data.related_notes.length > 0) {
+                html += '<span class="m-panel-id" style="display:block;margin-top:var(--sp-5);margin-bottom:var(--sp-2)">MOD::NOTES (' + data.related_notes.length + ')</span>';
+                for (const n of data.related_notes) {
+                    const date = new Date(n.created_at).toLocaleDateString('en', {month:'short', day:'numeric', year:'numeric'});
+                    html += '<div class="note-item">';
+                    html += '<div class="note-type">' + n.note_type + '</div>';
+                    html += '<div class="note-title">' + escHtml(n.title) + '</div>';
+                    if (n.body && n.body !== n.title) html += '<div class="note-body">' + escHtml(n.body) + '</div>';
+                    html += '<div class="note-date">' + date + '</div>';
+                    html += '</div>';
+                }
+            }
+
+            detail.innerHTML = html;
+        }
+
+        loadEntities();
+    </script>
+</body>
+</html>

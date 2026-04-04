@@ -281,7 +281,7 @@ async def get_project_features(request: Request, project_id: UUID) -> list[dict]
         if not project:
             return []
 
-        # Find notes that reference this project's note_id
+        # Find notes that reference this project's note_id (active + done, exclude archived/deleted)
         from sqlalchemy import or_
         notes = (await uow._session.execute(
             select(NoteRow).where(
@@ -289,8 +289,8 @@ async def get_project_features(request: Request, project_id: UUID) -> list[dict]
                     NoteRow.source_message_id == project.note_id,
                     NoteRow.id == project.note_id,
                 ),
-                NoteRow.status == "active",
-            ).order_by(NoteRow.created_at.desc()).limit(50)
+                NoteRow.status.in_(["active", "done"]),
+            ).order_by(NoteRow.created_at.desc()).limit(100)
         )).scalars().all()
 
     return [
@@ -299,10 +299,42 @@ async def get_project_features(request: Request, project_id: UUID) -> list[dict]
             "title": n.title,
             "body": n.body[:300],
             "note_type": n.note_type,
+            "status": n.status,
             "created_at": n.created_at.isoformat(),
         }
         for n in notes
     ]
+
+
+@router.patch("/features/{note_id}/toggle-done")
+async def toggle_feature_done(request: Request, note_id: UUID) -> dict:
+    """Toggle a feature note between active and done."""
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    async with uow:
+        row = (await uow._session.execute(
+            select(NoteRow).where(NoteRow.id == note_id)
+        )).scalar_one_or_none()
+        if not row:
+            return {"error": "Note not found"}
+
+        new_status = "active" if row.status == "done" else "done"
+        await uow._session.execute(
+            update(NoteRow).where(NoteRow.id == note_id).values(status=new_status)
+        )
+        await uow.commit()
+    return {"id": str(note_id), "status": new_status}
+
+
+@router.delete("/features/{note_id}")
+async def delete_feature(request: Request, note_id: UUID) -> dict:
+    """Soft-delete a feature note."""
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    async with uow:
+        await uow._session.execute(
+            update(NoteRow).where(NoteRow.id == note_id).values(status="deleted")
+        )
+        await uow.commit()
+    return {"id": str(note_id), "status": "deleted"}
 
 
 @router.post("/{project_id}/features")

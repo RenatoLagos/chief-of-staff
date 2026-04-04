@@ -235,6 +235,7 @@
             <a href="/projects.html">Projects</a>
             <a href="/finance.html">Finance</a>
             <a href="/fitness.html">Fitness</a>
+            <a href="/entities.html">Graph</a>
             <a href="/dashboard.html">Dashboard</a>
         </div>
     </nav>
@@ -249,7 +250,7 @@
             <button onclick="cancelRecording()" style="margin-left:auto;background:none;border:none;color:var(--accent-red);font-size:16px;cursor:pointer;padding:0 4px;">✕</button>
         </div>
         <textarea id="textInput" rows="1" placeholder="Type a message..."></textarea>
-        <input type="file" id="imageInput" accept="image/*" capture="environment" style="display:none" onchange="handleImage(event)">
+        <input type="file" id="imageInput" accept="image/*" style="display:none" onchange="handleImage(event)">
         <button class="chat-btn" id="imageBtn" title="Upload image" onclick="document.getElementById('imageInput').click()">
             <svg viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>
         </button>

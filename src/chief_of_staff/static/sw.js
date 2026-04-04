@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cos-v2';
+const CACHE_NAME = 'cos-v3';
 const ASSETS = ['/', '/manifest.json', '/icon-192.svg', '/icon-512.svg', '/marathon-tokens.css', '/marathon-components.css', '/marathon-widgets.css'];
 
 self.addEventListener('install', (e) => {
