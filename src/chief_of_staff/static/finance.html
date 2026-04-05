@@ -74,6 +74,29 @@
         <div id="investmentList"></div>
     </div>
 
+    <!-- MOD::BANKING -->
+    <div class="m-section">
+        <div class="m-section-header">
+            <span class="m-panel-id" style="color:var(--accent-teal)">MOD::BANKING</span>
+            <h2 class="m-section-title">Connected Accounts</h2>
+            <button class="m-btn m-btn-sm" style="margin-left:auto" onclick="syncAllAccounts()">Sync All</button>
+        </div>
+        <div id="bankAccounts"></div>
+        <div style="display:flex;gap:var(--sp-2);margin-top:var(--sp-2);flex-wrap:wrap">
+            <button class="m-btn m-btn-sm" onclick="showLinkFintoc()">+ Link Chile Bank (Fintoc)</button>
+            <button class="m-btn m-btn-sm" onclick="showLinkN26()">+ Link N26 (GoCardless)</button>
+        </div>
+    </div>
+
+    <!-- MOD::PENDING -->
+    <div class="m-section">
+        <div class="m-section-header">
+            <span class="m-panel-id" style="color:var(--accent-orange)">MOD::PENDING</span>
+            <h2 class="m-section-title">Pending Review</h2>
+        </div>
+        <div id="pendingTxs"><div class="m-empty">No pending transactions.</div></div>
+    </div>
+
     <!-- Modal -->
     <div class="m-modal-overlay" id="modal">
         <div class="m-modal" id="modalContent"></div>
@@ -226,10 +249,174 @@
             loadInvestments(); loadOverview();
         }
 
+        // --- Banking: Accounts ---
+        async function loadBankAccounts() {
+            const res = await fetch('/api/banking/accounts');
+            const accounts = await res.json();
+            const el = document.getElementById('bankAccounts');
+            if (!accounts.length) {
+                el.innerHTML = '<div class="m-empty">No bank accounts linked yet.</div>';
+                return;
+            }
+            el.innerHTML = accounts.map(a => {
+                const lastSync = a.last_synced_at ? new Date(a.last_synced_at).toLocaleString('en', {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'}) : 'Never';
+                const balance = a.current_balance != null ? '$' + fmt(a.current_balance) : '—';
+                return '<div class="fin-card">' +
+                    '<div class="fin-top">' +
+                        '<span class="fin-name">' + escHtml(a.institution) + ' · ' + escHtml(a.account_name) + '</span>' +
+                        '<span class="fin-amount" style="color:var(--accent-teal)">' + balance + ' ' + a.currency + '</span>' +
+                    '</div>' +
+                    '<div class="fin-meta">' + a.provider.toUpperCase() + ' · Last sync: ' + lastSync + '</div>' +
+                    '<div class="fin-actions">' +
+                        '<button class="m-btn m-btn-sm" onclick="syncAccount(\'' + a.id + '\')">Sync Now</button>' +
+                        '<button class="m-btn m-btn-sm m-btn-danger" onclick="deleteAccount(\'' + a.id + '\')">Remove</button>' +
+                    '</div>' +
+                '</div>';
+            }).join('');
+        }
+
+        async function syncAccount(id) {
+            const res = await fetch('/api/banking/accounts/' + id + '/sync', { method: 'POST' });
+            const data = await res.json();
+            if (data.error) { alert(data.error); return; }
+            alert('Synced: ' + data.new + ' new, ' + data.skipped + ' skipped');
+            loadBankAccounts();
+            loadPendingTxs();
+        }
+
+        async function syncAllAccounts() {
+            const res = await fetch('/api/banking/sync-all', { method: 'POST' });
+            const data = await res.json();
+            alert('Synced ' + data.synced + ' accounts');
+            loadBankAccounts();
+            loadPendingTxs();
+        }
+
+        async function deleteAccount(id) {
+            if (!confirm('Remove this account? Transactions stay.')) return;
+            await fetch('/api/banking/accounts/' + id, { method: 'DELETE' });
+            loadBankAccounts();
+        }
+
+        function showLinkFintoc() {
+            document.getElementById('modalContent').innerHTML =
+                '<h2>Link Chile Bank (Fintoc)</h2>' +
+                '<p style="font-size:12px;color:var(--text-2);margin-bottom:var(--sp-3)">1. Go to <a href="https://dashboard.fintoc.com" target="_blank" style="color:var(--accent-teal)">Fintoc Dashboard</a>, create a Link using the Connect widget.<br>2. Copy the link_token and paste here.</p>' +
+                '<label>Link Token (lk_...)</label><input class="m-input" id="linkToken" placeholder="lk_...">' +
+                '<label>Institution</label>' +
+                '<select class="m-select" id="institutionName"><option value="banco_chile">Banco de Chile</option><option value="itau">Itaú</option><option value="santander">Santander</option><option value="bci">BCI</option><option value="estado">Banco Estado</option></select>' +
+                '<div class="m-btn-row">' +
+                    '<button class="m-btn" onclick="closeModal()">Cancel</button>' +
+                    '<button class="m-btn m-btn-primary" onclick="saveFintocLink()">Link</button>' +
+                '</div>';
+            document.getElementById('modal').classList.add('active');
+        }
+
+        async function saveFintocLink() {
+            const linkToken = document.getElementById('linkToken').value.trim();
+            const inst = document.getElementById('institutionName').value;
+            if (!linkToken) return;
+
+            const res = await fetch('/api/banking/fintoc/link', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({link_token: linkToken, institution_name: inst}),
+            });
+            const data = await res.json();
+            if (data.error) { alert('Error: ' + data.error); return; }
+            closeModal();
+            alert('Linked ' + data.count + ' accounts');
+            loadBankAccounts();
+        }
+
+        function showLinkN26() {
+            document.getElementById('modalContent').innerHTML =
+                '<h2>Link N26 (GoCardless)</h2>' +
+                '<p style="font-size:12px;color:var(--text-2);margin-bottom:var(--sp-3)">Click below to generate an auth link. You\'ll be redirected to N26 to authorize access.</p>' +
+                '<div class="m-btn-row">' +
+                    '<button class="m-btn" onclick="closeModal()">Cancel</button>' +
+                    '<button class="m-btn m-btn-primary" onclick="createN26Requisition()">Generate Auth Link</button>' +
+                '</div>';
+            document.getElementById('modal').classList.add('active');
+        }
+
+        async function createN26Requisition() {
+            const res = await fetch('/api/banking/gocardless/requisition', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    institution_id: 'N26_NTSBDEB1',
+                    redirect_url: window.location.origin + '/finance.html?gc_requisition=',
+                }),
+            });
+            const data = await res.json();
+            if (data.error) { alert('Error: ' + data.error); return; }
+            // Store requisition id in sessionStorage for confirmation after redirect
+            sessionStorage.setItem('gc_pending_requisition', data.requisition_id);
+            window.location.href = data.link;
+        }
+
+        // Check for returning GoCardless flow on page load
+        async function checkGCReturn() {
+            const params = new URLSearchParams(window.location.search);
+            const pending = sessionStorage.getItem('gc_pending_requisition');
+            if (pending && (params.has('gc_requisition') || document.referrer.includes('gocardless'))) {
+                sessionStorage.removeItem('gc_pending_requisition');
+                const res = await fetch('/api/banking/gocardless/confirm/' + pending, { method: 'POST' });
+                const data = await res.json();
+                if (data.error) { alert('N26 link failed: ' + data.error); return; }
+                alert('N26 linked: ' + data.count + ' accounts');
+                // Clean URL
+                window.history.replaceState({}, '', '/finance.html');
+                loadBankAccounts();
+            }
+        }
+
+        // --- Pending transactions ---
+        async function loadPendingTxs() {
+            const res = await fetch('/api/banking/transactions?status=pending_review&limit=50');
+            const txs = await res.json();
+            const el = document.getElementById('pendingTxs');
+            if (!txs.length) {
+                el.innerHTML = '<div class="m-empty">No pending transactions. Sync to import.</div>';
+                return;
+            }
+            el.innerHTML = txs.map(t => {
+                const date = new Date(t.transaction_date).toLocaleDateString('en', {month:'short', day:'numeric'});
+                const sign = t.direction === 'debit' ? '-' : '+';
+                const color = t.direction === 'debit' ? 'var(--accent-red)' : 'var(--accent-green)';
+                return '<div class="fin-card">' +
+                    '<div class="fin-top">' +
+                        '<span class="fin-name">' + escHtml(t.merchant || t.description || 'Transaction') + '</span>' +
+                        '<span class="fin-amount" style="color:' + color + '">' + sign + '$' + fmt(t.amount) + '</span>' +
+                    '</div>' +
+                    '<div class="fin-meta">' + (t.category || 'uncategorized').toUpperCase() + ' · ' + date + ' · ' + t.currency + '</div>' +
+                    '<div class="fin-actions">' +
+                        (t.direction === 'debit' ? '<button class="m-btn m-btn-sm m-btn-primary" onclick="approveTx(\'' + t.id + '\')">Approve → Expense</button>' : '') +
+                        '<button class="m-btn m-btn-sm" onclick="rejectTx(\'' + t.id + '\')">Ignore</button>' +
+                    '</div>' +
+                '</div>';
+            }).join('');
+        }
+
+        async function approveTx(id) {
+            await fetch('/api/banking/transactions/' + id + '/approve', { method: 'PATCH' });
+            loadPendingTxs();
+            loadOverview();
+        }
+
+        async function rejectTx(id) {
+            await fetch('/api/banking/transactions/' + id + '/reject', { method: 'PATCH' });
+            loadPendingTxs();
+        }
+
         // --- Init ---
         loadOverview();
         loadDebts();
         loadInvestments();
+        loadBankAccounts();
+        loadPendingTxs();
+        checkGCReturn();
     </script>
 </body>
 </html>

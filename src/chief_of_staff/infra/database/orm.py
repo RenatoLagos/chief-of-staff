@@ -354,3 +354,43 @@ class EntityRelationRow(Base):
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
     )
+
+
+class BankAccountRow(Base):
+    __tablename__ = "bank_accounts"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(30), nullable=False)
+    external_id: Mapped[str] = mapped_column(String(200), nullable=False)
+    institution: Mapped[str] = mapped_column(String(100), nullable=False)
+    account_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    account_type: Mapped[str | None] = mapped_column(String(30))
+    currency: Mapped[str] = mapped_column(String(10), nullable=False, default="USD")
+    current_balance: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
+    credentials_ref: Mapped[str | None] = mapped_column(String(200))
+    last_synced_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class BankTransactionRow(Base):
+    __tablename__ = "bank_transactions"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    account_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("bank_accounts.id"), nullable=False)
+    external_id: Mapped[str] = mapped_column(String(200), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    currency: Mapped[str] = mapped_column(String(10), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    merchant: Mapped[str | None] = mapped_column(String(200))
+    transaction_date: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
+    direction: Mapped[str] = mapped_column(String(10), nullable=False)
+    raw_payload: Mapped[dict | None] = mapped_column(JSONB)
+    category: Mapped[str | None] = mapped_column(String(50))
+    expense_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending_review")
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
+    )

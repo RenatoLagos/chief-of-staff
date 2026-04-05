@@ -8,6 +8,7 @@ import structlog
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
+from chief_of_staff.apps.api.routes.banking import router as banking_router
 from chief_of_staff.apps.api.routes.chat import router as chat_router
 from chief_of_staff.apps.api.routes.health import router as health_router
 from chief_of_staff.apps.api.routes.conversations import router as conversations_router
@@ -89,6 +90,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             agent_model="gpt-4o",
         )
 
+        # Banking sync service with Fintoc + GoCardless adapters
+        from chief_of_staff.domain.services.bank_sync import BankSyncService
+        from chief_of_staff.infra.banking.fintoc import FintocAdapter
+        from chief_of_staff.infra.banking.gocardless import GoCardlessAdapter
+        providers = {
+            "fintoc": FintocAdapter(api_key=settings.fintoc_api_key.get_secret_value()),
+            "gocardless": GoCardlessAdapter(
+                secret_id=settings.gocardless_secret_id.get_secret_value(),
+                secret_key=settings.gocardless_secret_key.get_secret_value(),
+            ),
+        }
+        app.state.bank_sync = BankSyncService(
+            session_factory=app.state.session_factory,
+            providers=providers,
+            categorizer_llm=classifier_llm,
+        )
+
         logger.info("app_started", api_port=settings.api_port)
         yield
         await engine.dispose()
@@ -101,6 +119,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.include_router(health_router)
     app.include_router(chat_router)
+    app.include_router(banking_router)
     app.include_router(conversations_router)
     app.include_router(entities_router)
     app.include_router(notes_router)
