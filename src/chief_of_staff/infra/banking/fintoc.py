@@ -41,7 +41,15 @@ class FintocAdapter:
                 headers=self._headers(),
                 params={"link_token": credentials_ref},
             )
-            r.raise_for_status()
+            if r.status_code != 200:
+                logger.error(
+                    "fintoc_api_error",
+                    status=r.status_code,
+                    body=r.text[:500],
+                    key_prefix=self._api_key[:10] if self._api_key else "none",
+                    link_prefix=credentials_ref[:15] if credentials_ref else "none",
+                )
+                raise Exception(f"Fintoc API {r.status_code}: {r.text[:300]}")
             data = r.json()
 
         accounts: list[BankAccountInfo] = []

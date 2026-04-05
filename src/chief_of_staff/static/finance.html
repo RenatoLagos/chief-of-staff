@@ -269,6 +269,7 @@
                     '<div class="fin-meta">' + a.provider.toUpperCase() + ' · Last sync: ' + lastSync + '</div>' +
                     '<div class="fin-actions">' +
                         '<button class="m-btn m-btn-sm" onclick="syncAccount(\'' + a.id + '\')">Sync Now</button>' +
+                        '<button class="m-btn m-btn-sm" onclick="editAccount(\'' + a.id + '\', \'' + escHtml(a.institution).replace(/\'/g, "\\'") + '\', \'' + escHtml(a.account_name).replace(/\'/g, "\\'") + '\')">Edit</button>' +
                         '<button class="m-btn m-btn-sm m-btn-danger" onclick="deleteAccount(\'' + a.id + '\')">Remove</button>' +
                     '</div>' +
                 '</div>';
@@ -295,6 +296,30 @@
         async function deleteAccount(id) {
             if (!confirm('Remove this account? Transactions stay.')) return;
             await fetch('/api/banking/accounts/' + id, { method: 'DELETE' });
+            loadBankAccounts();
+        }
+
+        function editAccount(id, institution, accountName) {
+            document.getElementById('modalContent').innerHTML =
+                '<h2>Edit Account</h2>' +
+                '<label>Institution</label><input class="m-input" id="editInst" value="' + institution + '">' +
+                '<label>Account Name</label><input class="m-input" id="editName" value="' + accountName + '">' +
+                '<div class="m-btn-row">' +
+                    '<button class="m-btn" onclick="closeModal()">Cancel</button>' +
+                    '<button class="m-btn m-btn-primary" onclick="saveAccountEdit(\'' + id + '\')">Save</button>' +
+                '</div>';
+            document.getElementById('modal').classList.add('active');
+        }
+
+        async function saveAccountEdit(id) {
+            const institution = document.getElementById('editInst').value.trim();
+            const account_name = document.getElementById('editName').value.trim();
+            await fetch('/api/banking/accounts/' + id + '/rename', {
+                method: 'PATCH',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({institution, account_name}),
+            });
+            closeModal();
             loadBankAccounts();
         }
 

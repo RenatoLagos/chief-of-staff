@@ -260,6 +260,31 @@ async def sync_all(request: Request) -> dict:
     return {"synced": len(account_ids), "results": results}
 
 
+# ── Rename account ────────────────────────────────────────────────────────
+
+class RenameAccountRequest(BaseModel):
+    institution: str | None = None
+    account_name: str | None = None
+
+
+@router.patch("/accounts/{account_id}/rename")
+async def rename_account(request: Request, account_id: UUID, payload: RenameAccountRequest) -> dict:
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    async with uow:
+        values: dict = {}
+        if payload.institution:
+            values["institution"] = payload.institution
+        if payload.account_name:
+            values["account_name"] = payload.account_name
+        if not values:
+            return {"error": "nothing to update"}
+        await uow._session.execute(
+            update(BankAccountRow).where(BankAccountRow.id == account_id).values(**values)
+        )
+        await uow.commit()
+    return {"status": "updated", **values}
+
+
 # ── Transactions ──────────────────────────────────────────────────────────
 
 @router.get("/transactions", response_model=list[TransactionOut])
