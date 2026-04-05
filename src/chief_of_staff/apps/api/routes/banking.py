@@ -5,11 +5,12 @@ from decimal import Decimal
 from uuid import UUID
 
 import structlog
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, UploadFile
 from pydantic import BaseModel
 from sqlalchemy import desc, select, update
 
 from chief_of_staff.domain.models.base import new_id
+from chief_of_staff.infra.banking.n26_csv import parse_n26_csv
 from chief_of_staff.infra.database.orm import BankAccountRow, BankTransactionRow
 from chief_of_staff.infra.database.repositories.unit_of_work import SQLAlchemyUnitOfWork
 
@@ -47,6 +48,12 @@ class TransactionOut(BaseModel):
 class LinkFintocRequest(BaseModel):
     link_token: str
     institution_name: str  # banco_chile | itau | etc
+
+
+class CreateManualAccountRequest(BaseModel):
+    institution: str
+    account_name: str
+    currency: str = "EUR"
 
 
 # ── List accounts ──────────────────────────────────────────────────────────
@@ -121,6 +128,58 @@ async def link_fintoc(request: Request, payload: LinkFintocRequest) -> dict:
         await uow.commit()
 
     return {"linked": saved, "count": len(saved)}
+
+
+# ── Manual accounts (CSV import flow) ─────────────────────────────────────
+
+@router.post("/accounts/manual")
+async def create_manual_account(request: Request, payload: CreateManualAccountRequest) -> dict:
+    """Create a manual account for CSV imports (e.g. N26).
+
+    No provider API is called. The account is a container the user uploads
+    CSV exports against.
+    """
+    acc_id = new_id()
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    async with uow:
+        uow._session.add(BankAccountRow(
+            id=acc_id,
+            provider="csv",
+            external_id=f"manual-{acc_id.hex[:12]}",
+            institution=payload.institution,
+            account_name=payload.account_name,
+            account_type=None,
+            currency=payload.currency,
+            current_balance=None,
+            credentials_ref=None,
+        ))
+        await uow.commit()
+    return {"id": str(acc_id), "status": "created"}
+
+
+@router.post("/accounts/{account_id}/import-csv")
+async def import_csv(request: Request, account_id: UUID, file: UploadFile) -> dict:
+    """Upload a CSV export and import its transactions into the given account.
+
+    Currently supports N26 CSV format. Dedup is handled by the service layer
+    via deterministic hashes, so re-uploading the same file is a no-op.
+    """
+    content = await file.read()
+    try:
+        transactions = parse_n26_csv(content, account_id)
+    except ValueError as e:
+        logger.warning("csv_parse_failed", account_id=str(account_id), error=str(e))
+        return {"error": str(e)}
+    except Exception as e:
+        logger.exception("csv_parse_error", account_id=str(account_id))
+        return {"error": f"failed to parse CSV: {e}"}
+
+    if not transactions:
+        return {"new": 0, "skipped": 0, "parsed": 0}
+
+    bank_sync = request.app.state.bank_sync
+    result = await bank_sync.import_transactions(account_id, transactions)
+    return {"parsed": len(transactions), **result}
 
 
 # ── Sync ──────────────────────────────────────────────────────────────────

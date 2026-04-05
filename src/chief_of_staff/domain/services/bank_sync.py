@@ -88,12 +88,57 @@ class BankSyncService:
 
         logger.info("fetched_transactions", account_id=str(account_id), count=len(transactions))
 
+        result = await self._persist_new_transactions(account_id, transactions)
+
+        # Update last_synced_at
+        async with SQLAlchemyUnitOfWork(self._sf) as uow:
+            await uow._session.execute(
+                update(BankAccountRow)
+                .where(BankAccountRow.id == account_id)
+                .values(last_synced_at=datetime.now(UTC))
+            )
+            await uow.commit()
+
+        logger.info("sync_complete", account_id=str(account_id), **result)
+        return result
+
+    async def import_transactions(
+        self, account_id: EntityId, transactions: list[BankTransaction]
+    ) -> dict[str, int]:
+        """Import pre-parsed transactions (e.g. from CSV) with dedup + categorization.
+
+        Unlike sync_account this does not call a provider — transactions are supplied
+        by the caller. Updates last_synced_at on success.
+        """
+        async with SQLAlchemyUnitOfWork(self._sf) as uow:
+            acc = (await uow._session.execute(
+                select(BankAccountRow).where(BankAccountRow.id == account_id)
+            )).scalar_one_or_none()
+            if not acc:
+                return {"error": "account not found"}
+
+        result = await self._persist_new_transactions(account_id, transactions)
+
+        async with SQLAlchemyUnitOfWork(self._sf) as uow:
+            await uow._session.execute(
+                update(BankAccountRow)
+                .where(BankAccountRow.id == account_id)
+                .values(last_synced_at=datetime.now(UTC))
+            )
+            await uow.commit()
+
+        logger.info("import_complete", account_id=str(account_id), **result)
+        return result
+
+    async def _persist_new_transactions(
+        self, account_id: EntityId, transactions: list[BankTransaction]
+    ) -> dict[str, int]:
+        """Dedup by (account_id, external_id), categorize via LLM, insert new rows."""
         new_count = 0
         skipped_count = 0
 
         for tx in transactions:
             async with SQLAlchemyUnitOfWork(self._sf) as uow:
-                # Dedup: check if transaction already exists
                 existing = (await uow._session.execute(
                     select(BankTransactionRow).where(
                         BankTransactionRow.account_id == account_id,
@@ -104,7 +149,6 @@ class BankSyncService:
                     skipped_count += 1
                     continue
 
-                # Categorize with LLM
                 category, clean_merchant = await self._categorize(tx)
 
                 uow._session.add(BankTransactionRow(
@@ -124,16 +168,6 @@ class BankSyncService:
                 await uow.commit()
                 new_count += 1
 
-        # Update last_synced_at
-        async with SQLAlchemyUnitOfWork(self._sf) as uow:
-            await uow._session.execute(
-                update(BankAccountRow)
-                .where(BankAccountRow.id == account_id)
-                .values(last_synced_at=datetime.now(UTC))
-            )
-            await uow.commit()
-
-        logger.info("sync_complete", account_id=str(account_id), new=new_count, skipped=skipped_count)
         return {"new": new_count, "skipped": skipped_count}
 
     async def _categorize(self, tx: BankTransaction) -> tuple[str, str | None]:

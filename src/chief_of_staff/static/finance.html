@@ -84,6 +84,7 @@
         <div id="bankAccounts"></div>
         <div style="display:flex;gap:var(--sp-2);margin-top:var(--sp-2);flex-wrap:wrap">
             <button class="m-btn m-btn-sm" onclick="showLinkFintoc()">+ Link Chile Bank (Fintoc)</button>
+            <button class="m-btn m-btn-sm" onclick="showAddManual()">+ Add Manual Account (N26 / CSV)</button>
         </div>
     </div>
 
@@ -260,6 +261,10 @@
             el.innerHTML = accounts.map(a => {
                 const lastSync = a.last_synced_at ? new Date(a.last_synced_at).toLocaleString('en', {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'}) : 'Never';
                 const balance = a.current_balance != null ? '$' + fmt(a.current_balance) : '—';
+                const isCsv = a.provider === 'csv';
+                const primaryAction = isCsv
+                    ? '<button class="m-btn m-btn-sm" onclick="showImportCsv(\'' + a.id + '\')">Import CSV</button>'
+                    : '<button class="m-btn m-btn-sm" onclick="syncAccount(\'' + a.id + '\')">Sync Now</button>';
                 return '<div class="fin-card">' +
                     '<div class="fin-top">' +
                         '<span class="fin-name">' + escHtml(a.institution) + ' · ' + escHtml(a.account_name) + '</span>' +
@@ -267,7 +272,7 @@
                     '</div>' +
                     '<div class="fin-meta">' + a.provider.toUpperCase() + ' · Last sync: ' + lastSync + '</div>' +
                     '<div class="fin-actions">' +
-                        '<button class="m-btn m-btn-sm" onclick="syncAccount(\'' + a.id + '\')">Sync Now</button>' +
+                        primaryAction +
                         '<button class="m-btn m-btn-sm" onclick="editAccount(\'' + a.id + '\', \'' + escHtml(a.institution).replace(/\'/g, "\\'") + '\', \'' + escHtml(a.account_name).replace(/\'/g, "\\'") + '\')">Edit</button>' +
                         '<button class="m-btn m-btn-sm m-btn-danger" onclick="deleteAccount(\'' + a.id + '\')">Remove</button>' +
                     '</div>' +
@@ -320,6 +325,65 @@
             });
             closeModal();
             loadBankAccounts();
+        }
+
+        function showAddManual() {
+            document.getElementById('modalContent').innerHTML =
+                '<h2>Add Manual Account</h2>' +
+                '<p style="font-size:12px;color:var(--text-2);margin-bottom:var(--sp-3)">For banks without an API connection (e.g. N26). You\'ll import transactions by uploading CSV exports.</p>' +
+                '<label>Institution</label><input class="m-input" id="manInst" placeholder="N26" value="N26">' +
+                '<label>Account Name</label><input class="m-input" id="manName" placeholder="N26 Main">' +
+                '<label>Currency</label><input class="m-input" id="manCur" value="EUR">' +
+                '<div class="m-btn-row">' +
+                    '<button class="m-btn" onclick="closeModal()">Cancel</button>' +
+                    '<button class="m-btn m-btn-primary" onclick="createManualAccount()">Create</button>' +
+                '</div>';
+            document.getElementById('modal').classList.add('active');
+        }
+
+        async function createManualAccount() {
+            const institution = document.getElementById('manInst').value.trim();
+            const account_name = document.getElementById('manName').value.trim();
+            const currency = document.getElementById('manCur').value.trim() || 'EUR';
+            if (!institution || !account_name) { alert('Institution and account name are required'); return; }
+            const res = await fetch('/api/banking/accounts/manual', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({institution, account_name, currency}),
+            });
+            const data = await res.json();
+            if (data.error) { alert('Error: ' + data.error); return; }
+            closeModal();
+            loadBankAccounts();
+        }
+
+        function showImportCsv(accountId) {
+            document.getElementById('modalContent').innerHTML =
+                '<h2>Import CSV</h2>' +
+                '<p style="font-size:12px;color:var(--text-2);margin-bottom:var(--sp-3)">Upload an N26 CSV export. Re-uploading the same file is safe — duplicates are skipped automatically.</p>' +
+                '<input type="file" id="csvFile" accept=".csv,text/csv" class="m-input">' +
+                '<div class="m-btn-row">' +
+                    '<button class="m-btn" onclick="closeModal()">Cancel</button>' +
+                    '<button class="m-btn m-btn-primary" onclick="uploadCsv(\'' + accountId + '\')">Import</button>' +
+                '</div>';
+            document.getElementById('modal').classList.add('active');
+        }
+
+        async function uploadCsv(accountId) {
+            const input = document.getElementById('csvFile');
+            if (!input.files || !input.files[0]) { alert('Pick a CSV file first'); return; }
+            const fd = new FormData();
+            fd.append('file', input.files[0]);
+            const res = await fetch('/api/banking/accounts/' + accountId + '/import-csv', {
+                method: 'POST',
+                body: fd,
+            });
+            const data = await res.json();
+            if (data.error) { alert('Import failed: ' + data.error); return; }
+            closeModal();
+            alert('Imported: ' + data.new + ' new, ' + data.skipped + ' skipped (parsed ' + data.parsed + ')');
+            loadBankAccounts();
+            loadPendingTxs();
         }
 
         function showLinkFintoc() {
