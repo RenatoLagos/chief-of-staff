@@ -11,36 +11,72 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from chief_of_staff.domain.models.base import EntityId, new_id
-from chief_of_staff.domain.models.transaction import BankTransaction
+from chief_of_staff.domain.models.transaction import BankTransaction, TransactionDirection
 from chief_of_staff.domain.ports.llm import LLMResponse
 from chief_of_staff.infra.database.orm import (
     BankAccountRow,
     BankTransactionRow,
     ExpenseRow,
+    IncomeRow,
 )
 from chief_of_staff.infra.database.repositories.unit_of_work import SQLAlchemyUnitOfWork
 
 logger = structlog.get_logger()
 
 
-CATEGORIZER_SYSTEM = """\
-You are an expense categorizer. Given a bank transaction (merchant + description + amount), categorize it.
+EXPENSE_CATEGORIES = [
+    "groceries", "dining", "housing", "utilities", "transport",
+    "health", "fitness", "subscriptions", "entertainment",
+    "shopping", "travel", "education", "gifts_donations",
+    "taxes_fees", "debt_payment", "transfer_out", "other",
+]
 
-Categories:
-- food: restaurants, groceries, cafes, delivery
-- transport: uber, gas, public transport, parking
-- rent: rent, housing payments
-- health: medical, pharmacy, gym, fitness
-- entertainment: movies, concerts, games, subscriptions like Netflix/Spotify
-- subscriptions: SaaS, cloud services, software
-- utilities: electricity, internet, water, gas, phone
-- shopping: clothes, amazon, retail
-- income: salary, refunds, transfers IN
-- transfer: internal transfers, payments between own accounts
-- other: anything else
+INCOME_CATEGORIES = [
+    "salary", "freelance", "refund", "gift",
+    "investment_return", "rental", "transfer_in", "other",
+]
+
+EXPENSE_CATEGORIZER_SYSTEM = """\
+You are an expense categorizer. Given an outgoing bank transaction (merchant + description + amount), pick exactly one category.
+
+Categories (pick the MOST SPECIFIC one — do not default to 'other' unless truly nothing fits):
+- groceries: supermarket, butcher, produce, market, grocery delivery (NOT restaurants)
+- dining: restaurants, cafes, bars, food delivery apps (Uber Eats, Rappi), prepared food
+- housing: rent, mortgage, HOA / expensas, property tax, home insurance
+- utilities: electricity, water, gas, internet, phone / mobile
+- transport: ride-share (Uber, Cabify), public transit, fuel / gas station, parking, tolls
+- health: doctor, pharmacy, dentist, therapy, health insurance, hospital
+- fitness: gym, sports club, personal trainer, supplements, workout gear
+- subscriptions: RECURRING digital payments — Netflix, Spotify, YouTube Premium, SaaS, cloud, software licenses, ChatGPT, iCloud, domain, hosting. The question is "does this auto-renew?" — if yes, it's a subscription.
+- entertainment: ONE-OFF entertainment purchases — cinema tickets, concerts, live events, console games, books, paid media. The question is "was this a one-time purchase?"
+- shopping: clothes, electronics, home goods, general retail (Amazon, MercadoLibre), personal care
+- travel: flights, hotels, Airbnb, trip-specific expenses
+- education: courses, tuition, academic books, certifications, training
+- gifts_donations: gifts given to others, charity, donations
+- taxes_fees: income tax, bank fees, service charges, wire fees
+- debt_payment: credit card interest/principal, loan installments, financing charges
+- transfer_out: internal transfer to another of the user's own accounts (NOT a real expense — will be excluded from cashflow)
+- other: anything that genuinely does not fit above
 
 Respond ONLY with JSON:
-{"category": "...", "confidence": 0.0-1.0, "clean_merchant": "normalized merchant name"}
+{"category": "one_of_the_categories_above", "confidence": 0.0-1.0, "clean_merchant": "normalized merchant name or null"}
+"""
+
+INCOME_CATEGORIZER_SYSTEM = """\
+You are an income categorizer. Given an incoming bank transaction (sender + description + amount), pick exactly one category.
+
+Categories:
+- salary: regular employment salary / wage / payroll
+- freelance: self-employed invoice payments, consulting, contract work
+- refund: returns, reimbursements, chargebacks, over-payments returned
+- gift: money received from family, friends, personal gifts
+- investment_return: dividends, interest earned, capital gains, crypto proceeds
+- rental: rental income from property or assets
+- transfer_in: internal transfer from another of the user's own accounts (NOT a real income — will be excluded from cashflow)
+- other: anything that genuinely does not fit above
+
+Respond ONLY with JSON:
+{"category": "one_of_the_categories_above", "confidence": 0.0-1.0, "clean_merchant": "normalized source name or null"}
 """
 
 
@@ -173,12 +209,18 @@ class BankSyncService:
     async def _categorize(self, tx: BankTransaction) -> tuple[str, str | None]:
         """Categorize a transaction using the LLM. Returns (category, clean_merchant).
 
-        clean_merchant is returned as None when the LLM can't identify one — we
-        strip out sentinel values like "unknown"/"n/a" so the caller's fallback
-        chain (clean_merchant -> tx.merchant -> tx.description) actually works.
+        Uses EXPENSE_CATEGORIZER_SYSTEM for debits and INCOME_CATEGORIZER_SYSTEM
+        for credits — different taxonomies, different prompts, different default
+        fallbacks. clean_merchant is returned as None when the LLM can't identify
+        one — we strip sentinel values ("unknown"/"n/a"/etc) so the caller's
+        fallback chain (clean_merchant -> tx.merchant -> tx.description) works.
         """
+        is_debit = tx.direction == TransactionDirection.DEBIT
+        system_prompt = EXPENSE_CATEGORIZER_SYSTEM if is_debit else INCOME_CATEGORIZER_SYSTEM
+        valid_cats = EXPENSE_CATEGORIES if is_debit else INCOME_CATEGORIES
+
         prompt = (
-            f"Merchant: {tx.merchant or 'unknown'}\n"
+            f"Merchant / Source: {tx.merchant or 'unknown'}\n"
             f"Description: {tx.description or ''}\n"
             f"Amount: {tx.amount} {tx.currency}\n"
             f"Direction: {tx.direction.value}"
@@ -187,7 +229,7 @@ class BankSyncService:
         try:
             response: LLMResponse = await self._llm.generate(
                 prompt=prompt,
-                system=CATEGORIZER_SYSTEM,
+                system=system_prompt,
                 max_tokens=100,
                 temperature=0.0,
             )
@@ -204,49 +246,108 @@ class BankSyncService:
                     clean_merchant = clean_merchant.strip()
             else:
                 clean_merchant = None
-            return parsed.get("category", "other"), clean_merchant
+            # Validate the LLM returned a category we actually know about —
+            # otherwise fall back to 'other' so we never store garbage.
+            category = parsed.get("category", "other")
+            if category not in valid_cats:
+                logger.warning("categorizer_unknown_category", got=category, direction=tx.direction.value)
+                category = "other"
+            return category, clean_merchant
         except Exception:
             logger.exception("categorize_failed")
             return "other", None
 
-    async def approve_transaction(self, tx_id: EntityId) -> dict:
-        """Approve a bank transaction and create a corresponding expense."""
+    async def approve_transaction(
+        self, tx_id: EntityId, category_override: str | None = None
+    ) -> dict:
+        """Approve a bank transaction and materialize it as Expense or Income.
+
+        Routes on direction: debits create ExpenseRow, credits create IncomeRow.
+        If category_override is provided and valid for the direction, it wins
+        over the LLM's stored category.
+        """
         async with SQLAlchemyUnitOfWork(self._sf) as uow:
             tx = (await uow._session.execute(
                 select(BankTransactionRow).where(BankTransactionRow.id == tx_id)
             )).scalar_one_or_none()
-            if not tx or tx.direction != "debit":
-                return {"error": "invalid transaction"}
+            if not tx:
+                return {"error": "transaction not found"}
+            if tx.direction not in ("debit", "credit"):
+                return {"error": f"unknown direction: {tx.direction}"}
 
-            # Create expense linked to a placeholder note
+            is_debit = tx.direction == "debit"
+            valid_cats = EXPENSE_CATEGORIES if is_debit else INCOME_CATEGORIES
+
+            # Resolve final category: override (if valid) wins over LLM's guess.
+            category = (tx.category or "other").strip()
+            if category_override:
+                override = category_override.strip()
+                if override in valid_cats:
+                    category = override
+                else:
+                    logger.warning(
+                        "approve_invalid_category_override",
+                        got=override, direction=tx.direction,
+                    )
+            if category not in valid_cats:
+                category = "other"
+
             from chief_of_staff.infra.database.orm import NoteRow
             note_id = new_id()
+            note_title = f"{tx.merchant or 'Transaction'} — {tx.amount} {tx.currency}"
+            description_text = tx.merchant or tx.description
+
+            if is_debit:
+                uow._session.add(NoteRow(
+                    id=note_id,
+                    title=note_title,
+                    body=tx.description or "",
+                    note_type="expense",
+                    status="active",
+                ))
+                expense_id = new_id()
+                uow._session.add(ExpenseRow(
+                    id=expense_id,
+                    note_id=note_id,
+                    amount=tx.amount,
+                    currency=tx.currency,
+                    expense_category=category,
+                    description=description_text,
+                ))
+                await uow._session.execute(
+                    update(BankTransactionRow)
+                    .where(BankTransactionRow.id == tx_id)
+                    .values(status="approved", expense_id=expense_id, category=category)
+                )
+                await uow.commit()
+                return {"kind": "expense", "id": str(expense_id), "category": category, "status": "approved"}
+
+            # Credit → Income
             uow._session.add(NoteRow(
                 id=note_id,
-                title=f"{tx.merchant or 'Transaction'} — {tx.amount} {tx.currency}",
+                title=note_title,
                 body=tx.description or "",
-                note_type="expense",
+                note_type="income",
                 status="active",
             ))
-
-            expense_id = new_id()
-            uow._session.add(ExpenseRow(
-                id=expense_id,
+            income_id = new_id()
+            uow._session.add(IncomeRow(
+                id=income_id,
                 note_id=note_id,
                 amount=tx.amount,
                 currency=tx.currency,
-                expense_category=tx.category or "other",
-                description=tx.merchant or tx.description,
+                income_category=category,
+                description=description_text,
+                source=tx.merchant,
+                received_at=tx.transaction_date,
             ))
-
             await uow._session.execute(
                 update(BankTransactionRow)
                 .where(BankTransactionRow.id == tx_id)
-                .values(status="approved", expense_id=expense_id)
+                .values(status="approved", income_id=income_id, category=category)
             )
             await uow.commit()
-
-        return {"expense_id": str(expense_id), "status": "approved"}
+            return {"kind": "income", "id": str(income_id), "category": category, "status": "approved"}
 
     async def reject_transaction(self, tx_id: EntityId) -> dict:
         async with SQLAlchemyUnitOfWork(self._sf) as uow:

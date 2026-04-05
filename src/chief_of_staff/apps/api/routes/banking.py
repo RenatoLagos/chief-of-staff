@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from sqlalchemy import desc, select, update
 
 from chief_of_staff.domain.models.base import new_id
+from chief_of_staff.domain.services.bank_sync import EXPENSE_CATEGORIES, INCOME_CATEGORIES
 from chief_of_staff.infra.banking.n26_csv import parse_n26_csv
 from chief_of_staff.infra.database.orm import BankAccountRow, BankTransactionRow
 from chief_of_staff.infra.database.repositories.unit_of_work import SQLAlchemyUnitOfWork
@@ -57,6 +58,18 @@ class CreateManualAccountRequest(BaseModel):
     institution: str
     account_name: str
     currency: str = "EUR"
+
+
+class ApproveTransactionRequest(BaseModel):
+    category: str | None = None
+
+
+# ── Taxonomy ──────────────────────────────────────────────────────────────
+
+@router.get("/categories")
+async def list_categories() -> dict:
+    """Return the expense + income taxonomies for the pending-review UI."""
+    return {"expense": list(EXPENSE_CATEGORIES), "income": list(INCOME_CATEGORIES)}
 
 
 # ── List accounts ──────────────────────────────────────────────────────────
@@ -269,9 +282,12 @@ async def list_transactions(
 
 
 @router.patch("/transactions/{tx_id}/approve")
-async def approve_tx(request: Request, tx_id: UUID) -> dict:
+async def approve_tx(
+    request: Request, tx_id: UUID, payload: ApproveTransactionRequest | None = None
+) -> dict:
     bank_sync = request.app.state.bank_sync
-    return await bank_sync.approve_transaction(tx_id)
+    category_override = payload.category if payload else None
+    return await bank_sync.approve_transaction(tx_id, category_override=category_override)
 
 
 @router.patch("/transactions/{tx_id}/reject")

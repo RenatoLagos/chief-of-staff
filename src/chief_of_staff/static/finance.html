@@ -114,7 +114,9 @@
             const d = await res.json();
             const el = document.getElementById('overview');
             el.innerHTML = `
+                <div class="m-stat"><div class="m-stat-value m-green">$${fmt(d.total_incomes)}</div><div class="m-stat-label">Total Incomes</div></div>
                 <div class="m-stat"><div class="m-stat-value m-red">$${fmt(d.total_expenses)}</div><div class="m-stat-label">Total Expenses</div></div>
+                <div class="m-stat"><div class="m-stat-value ${d.net_cashflow >= 0 ? 'm-green' : 'm-red'}">$${fmt(d.net_cashflow)}</div><div class="m-stat-label">Net Cashflow</div></div>
                 <div class="m-stat"><div class="m-stat-value m-orange">$${fmt(d.total_debt_remaining)}</div><div class="m-stat-label">Debt Remaining</div></div>
                 <div class="m-stat"><div class="m-stat-value m-red">$${fmt(d.monthly_debt_payments)}</div><div class="m-stat-label">Monthly Payments</div></div>
                 <div class="m-stat"><div class="m-stat-value m-lime">$${fmt(d.total_invested)}</div><div class="m-stat-label">Invested</div></div>
@@ -479,6 +481,17 @@
         // Cache for raw_payload keyed by tx id so toggleTxDetails doesn't need a refetch
         const _txCache = {};
 
+        // Category taxonomies (loaded once from /api/banking/categories)
+        let _categoryTaxonomy = { expense: [], income: [] };
+        async function loadCategories() {
+            try {
+                const res = await fetch('/api/banking/categories');
+                _categoryTaxonomy = await res.json();
+            } catch (e) {
+                console.error('Failed to load category taxonomy', e);
+            }
+        }
+
         // Extract "interesting" top-level fields from a raw Fintoc/CSV payload.
         // Keys are probed in priority order — first non-empty scalar/object wins a row.
         const RAW_PAYLOAD_PRIORITY_KEYS = [
@@ -532,6 +545,16 @@
             }
         }
 
+        function renderCategorySelect(txId, direction, currentCategory) {
+            const options = direction === 'debit' ? _categoryTaxonomy.expense : _categoryTaxonomy.income;
+            if (!options || !options.length) return '';
+            const safeCurrent = currentCategory || 'other';
+            const opts = options.map(c =>
+                '<option value="' + c + '"' + (c === safeCurrent ? ' selected' : '') + '>' + c.replace(/_/g, ' ').toUpperCase() + '</option>'
+            ).join('');
+            return '<select class="m-input" id="cat-sel-' + txId + '" style="font-size:10px;padding:4px 6px;max-width:180px;font-family:var(--font-mono);letter-spacing:0.04em">' + opts + '</select>';
+        }
+
         async function loadPendingTxs() {
             const res = await fetch('/api/banking/transactions?status=pending_review&limit=50');
             const txs = await res.json();
@@ -552,6 +575,7 @@
                 const title = t.merchant || t.description || 'Transaction';
                 // Subtitle: show description when it's distinct from the title (extra context)
                 const subtitle = (t.description && t.description !== title) ? t.description : null;
+                const approveLabel = t.direction === 'debit' ? 'Approve → Expense' : 'Approve → Income';
                 return '<div class="fin-card">' +
                     '<div class="fin-top">' +
                         '<span class="fin-name">' + escHtml(title) + '</span>' +
@@ -560,10 +584,14 @@
                     (subtitle ? '<div style="font-size:11px;color:var(--text-2);margin-top:2px">' + escHtml(subtitle) + '</div>' : '') +
                     '<div style="display:flex;gap:var(--sp-2);align-items:center;margin-top:var(--sp-1);flex-wrap:wrap">' +
                         '<span class="' + badgeCls + '">' + accountLabel + '</span>' +
-                        '<span class="fin-meta" style="margin-top:0">' + (t.category || 'uncategorized').toUpperCase() + ' · ' + date + ' · ' + t.currency + '</span>' +
+                        '<span class="fin-meta" style="margin-top:0">' + date + ' · ' + t.currency + '</span>' +
+                    '</div>' +
+                    '<div style="display:flex;gap:var(--sp-2);align-items:center;margin-top:var(--sp-2);flex-wrap:wrap">' +
+                        '<span style="font-size:9px;color:var(--text-3);font-family:var(--font-mono);letter-spacing:0.08em;text-transform:uppercase">Category</span>' +
+                        renderCategorySelect(t.id, t.direction, t.category) +
                     '</div>' +
                     '<div class="fin-actions">' +
-                        (t.direction === 'debit' ? '<button class="m-btn m-btn-sm m-btn-primary" onclick="approveTx(\'' + t.id + '\')">Approve → Expense</button>' : '') +
+                        '<button class="m-btn m-btn-sm m-btn-primary" onclick="approveTx(\'' + t.id + '\')">' + approveLabel + '</button>' +
                         '<button class="m-btn m-btn-sm" onclick="rejectTx(\'' + t.id + '\')">Ignore</button>' +
                         '<button class="m-btn m-btn-sm" id="tx-details-btn-' + t.id + '" onclick="toggleTxDetails(\'' + t.id + '\')">▸ Details</button>' +
                     '</div>' +
@@ -573,7 +601,13 @@
         }
 
         async function approveTx(id) {
-            await fetch('/api/banking/transactions/' + id + '/approve', { method: 'PATCH' });
+            const sel = document.getElementById('cat-sel-' + id);
+            const category = sel ? sel.value : null;
+            await fetch('/api/banking/transactions/' + id + '/approve', {
+                method: 'PATCH',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({category}),
+            });
             loadPendingTxs();
             loadOverview();
         }
@@ -588,7 +622,8 @@
         loadDebts();
         loadInvestments();
         loadBankAccounts();
-        loadPendingTxs();
+        // Categories must load before pending txs so the per-card select has options.
+        loadCategories().then(() => loadPendingTxs());
     </script>
 </body>
 </html>

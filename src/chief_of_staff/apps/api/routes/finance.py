@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select, update
 
 from chief_of_staff.domain.models.base import new_id
-from chief_of_staff.infra.database.orm import DebtRow, ExpenseRow, InvestmentRow
+from chief_of_staff.infra.database.orm import DebtRow, ExpenseRow, IncomeRow, InvestmentRow
 from chief_of_staff.infra.database.repositories.unit_of_work import SQLAlchemyUnitOfWork
 
 router = APIRouter(prefix="/api/finance", tags=["finance"])
@@ -69,6 +69,9 @@ class InvestmentOut(BaseModel):
 class FinancialOverview(BaseModel):
     total_expenses: float
     expenses_by_category: dict[str, float]
+    total_incomes: float
+    incomes_by_category: dict[str, float]
+    net_cashflow: float
     total_debt: float
     total_debt_remaining: float
     monthly_debt_payments: float
@@ -76,6 +79,12 @@ class FinancialOverview(BaseModel):
     total_investment_value: float
     investment_roi_percent: float
     net_worth_estimate: float
+
+
+# Categories excluded from cashflow — they represent internal movements
+# (user → user), not real economic inflow/outflow.
+_TRANSFER_EXPENSE_CATS = {"transfer_out"}
+_TRANSFER_INCOME_CATS = {"transfer_in"}
 
 
 # --- Debts CRUD ---
@@ -230,17 +239,27 @@ async def delete_investment(request: Request, inv_id: UUID) -> dict:
 async def financial_overview(request: Request) -> FinancialOverview:
     uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
     async with uow:
-        # Expenses
-        exp_result = (await uow._session.execute(
-            select(func.sum(ExpenseRow.amount))
-        )).scalar() or 0
-        total_expenses = float(exp_result)
-
-        cat_rows = (await uow._session.execute(
+        # Expenses — grouped by category, transfer_out excluded from total
+        exp_cat_rows = (await uow._session.execute(
             select(ExpenseRow.expense_category, func.sum(ExpenseRow.amount))
             .group_by(ExpenseRow.expense_category)
         )).all()
-        expenses_by_category = {r[0]: float(r[1]) for r in cat_rows}
+        expenses_by_category = {r[0]: float(r[1]) for r in exp_cat_rows}
+        total_expenses = sum(
+            v for k, v in expenses_by_category.items() if k not in _TRANSFER_EXPENSE_CATS
+        )
+
+        # Incomes — grouped by category, transfer_in excluded from total
+        inc_cat_rows = (await uow._session.execute(
+            select(IncomeRow.income_category, func.sum(IncomeRow.amount))
+            .group_by(IncomeRow.income_category)
+        )).all()
+        incomes_by_category = {r[0]: float(r[1]) for r in inc_cat_rows}
+        total_incomes = sum(
+            v for k, v in incomes_by_category.items() if k not in _TRANSFER_INCOME_CATS
+        )
+
+        net_cashflow = total_incomes - total_expenses
 
         # Debts
         debt_rows = (await uow._session.execute(
@@ -261,6 +280,9 @@ async def financial_overview(request: Request) -> FinancialOverview:
     return FinancialOverview(
         total_expenses=total_expenses,
         expenses_by_category=expenses_by_category,
+        total_incomes=total_incomes,
+        incomes_by_category=incomes_by_category,
+        net_cashflow=net_cashflow,
         total_debt=total_debt,
         total_debt_remaining=total_remaining,
         monthly_debt_payments=monthly_payments,
