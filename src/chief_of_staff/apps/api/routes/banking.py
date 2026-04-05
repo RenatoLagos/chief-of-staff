@@ -45,6 +45,7 @@ class TransactionOut(BaseModel):
     direction: str
     category: str | None
     status: str
+    raw_payload: dict | None
 
 
 class LinkFintocRequest(BaseModel):
@@ -261,6 +262,7 @@ async def list_transactions(
             description=tx.description, merchant=tx.merchant,
             transaction_date=tx.transaction_date, direction=tx.direction,
             category=tx.category, status=tx.status,
+            raw_payload=tx.raw_payload,
         )
         for tx, acc in rows
     ]

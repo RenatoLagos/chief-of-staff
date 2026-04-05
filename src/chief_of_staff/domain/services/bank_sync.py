@@ -171,7 +171,12 @@ class BankSyncService:
         return {"new": new_count, "skipped": skipped_count}
 
     async def _categorize(self, tx: BankTransaction) -> tuple[str, str | None]:
-        """Categorize a transaction using the LLM. Returns (category, clean_merchant)."""
+        """Categorize a transaction using the LLM. Returns (category, clean_merchant).
+
+        clean_merchant is returned as None when the LLM can't identify one — we
+        strip out sentinel values like "unknown"/"n/a" so the caller's fallback
+        chain (clean_merchant -> tx.merchant -> tx.description) actually works.
+        """
         prompt = (
             f"Merchant: {tx.merchant or 'unknown'}\n"
             f"Description: {tx.description or ''}\n"
@@ -190,7 +195,16 @@ class BankSyncService:
             if content.startswith("```"):
                 content = content.split("\n", 1)[1].rsplit("```", 1)[0].strip()
             parsed = json.loads(content)
-            return parsed.get("category", "other"), parsed.get("clean_merchant")
+            clean_merchant = parsed.get("clean_merchant")
+            if isinstance(clean_merchant, str):
+                normalized = clean_merchant.strip().lower()
+                if normalized in ("", "unknown", "n/a", "na", "none", "null", "transaction"):
+                    clean_merchant = None
+                else:
+                    clean_merchant = clean_merchant.strip()
+            else:
+                clean_merchant = None
+            return parsed.get("category", "other"), clean_merchant
         except Exception:
             logger.exception("categorize_failed")
             return "other", None

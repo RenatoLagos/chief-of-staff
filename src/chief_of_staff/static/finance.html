@@ -476,6 +476,62 @@
             return 'm-badge m-badge-' + ACCOUNT_BADGE_COLORS[Math.abs(hash) % ACCOUNT_BADGE_COLORS.length];
         }
 
+        // Cache for raw_payload keyed by tx id so toggleTxDetails doesn't need a refetch
+        const _txCache = {};
+
+        // Extract "interesting" top-level fields from a raw Fintoc/CSV payload.
+        // Keys are probed in priority order — first non-empty scalar/object wins a row.
+        const RAW_PAYLOAD_PRIORITY_KEYS = [
+            'type', 'description', 'comment', 'reference_id', 'post_date',
+            'transaction_date', 'sender_account', 'recipient_account',
+            'Partner Name', 'Partner Iban', 'Payment Reference', 'Type',
+        ];
+
+        function renderPayloadHighlights(payload) {
+            if (!payload || typeof payload !== 'object') return '';
+            const rows = [];
+            for (const key of RAW_PAYLOAD_PRIORITY_KEYS) {
+                if (!(key in payload)) continue;
+                const v = payload[key];
+                if (v === null || v === undefined || v === '') continue;
+                let display;
+                if (typeof v === 'object') {
+                    // For nested objects (sender/recipient), flatten the useful bits.
+                    const inner = ['holder_name', 'name', 'holder_id', 'number', 'bank', 'institution']
+                        .map(k => v[k]).filter(x => x).join(' · ');
+                    display = inner || JSON.stringify(v);
+                } else {
+                    display = String(v);
+                }
+                rows.push(
+                    '<div style="display:flex;gap:var(--sp-2);font-size:11px;line-height:1.5">' +
+                        '<span style="color:var(--text-3);font-family:var(--font-mono);font-size:9px;text-transform:uppercase;letter-spacing:0.08em;min-width:110px;padding-top:2px">' + escHtml(key) + '</span>' +
+                        '<span style="color:var(--text-1);word-break:break-word;flex:1">' + escHtml(display) + '</span>' +
+                    '</div>'
+                );
+            }
+            return rows.join('');
+        }
+
+        function toggleTxDetails(txId) {
+            const el = document.getElementById('tx-details-' + txId);
+            if (!el) return;
+            const btn = document.getElementById('tx-details-btn-' + txId);
+            if (el.style.display === 'none' || !el.style.display) {
+                const payload = _txCache[txId];
+                const highlights = renderPayloadHighlights(payload);
+                const full = payload ? JSON.stringify(payload, null, 2) : '(no raw payload stored)';
+                el.innerHTML =
+                    (highlights ? '<div style="display:flex;flex-direction:column;gap:4px;margin-bottom:var(--sp-2);padding:var(--sp-2);background:var(--surface-0);border:1px solid var(--line-subtle);border-radius:var(--r-sm)">' + highlights + '</div>' : '') +
+                    '<pre style="font-family:var(--font-mono);font-size:10px;line-height:1.5;color:var(--text-2);background:var(--surface-0);border:1px solid var(--line-subtle);border-radius:var(--r-sm);padding:var(--sp-2);max-height:240px;overflow:auto;white-space:pre-wrap;word-break:break-word">' + escHtml(full) + '</pre>';
+                el.style.display = 'block';
+                if (btn) btn.textContent = '▾ Hide details';
+            } else {
+                el.style.display = 'none';
+                if (btn) btn.textContent = '▸ Details';
+            }
+        }
+
         async function loadPendingTxs() {
             const res = await fetch('/api/banking/transactions?status=pending_review&limit=50');
             const txs = await res.json();
@@ -484,17 +540,24 @@
                 el.innerHTML = '<div class="m-empty">No pending transactions. Sync or import a CSV to get started.</div>';
                 return;
             }
+            // Cache raw_payloads for the details expander
+            txs.forEach(t => { _txCache[t.id] = t.raw_payload; });
             el.innerHTML = txs.map(t => {
                 const date = new Date(t.transaction_date).toLocaleDateString('en', {month:'short', day:'numeric'});
                 const sign = t.direction === 'debit' ? '-' : '+';
                 const color = t.direction === 'debit' ? 'var(--accent-red)' : 'var(--accent-green)';
                 const accountLabel = escHtml(t.account_institution + ' · ' + t.account_name);
                 const badgeCls = accountBadgeClass(t.account_id);
+                // Title: merchant → description → 'Transaction'
+                const title = t.merchant || t.description || 'Transaction';
+                // Subtitle: show description when it's distinct from the title (extra context)
+                const subtitle = (t.description && t.description !== title) ? t.description : null;
                 return '<div class="fin-card">' +
                     '<div class="fin-top">' +
-                        '<span class="fin-name">' + escHtml(t.merchant || t.description || 'Transaction') + '</span>' +
+                        '<span class="fin-name">' + escHtml(title) + '</span>' +
                         '<span class="fin-amount" style="color:' + color + '">' + sign + formatCurrency(t.amount, t.currency) + '</span>' +
                     '</div>' +
+                    (subtitle ? '<div style="font-size:11px;color:var(--text-2);margin-top:2px">' + escHtml(subtitle) + '</div>' : '') +
                     '<div style="display:flex;gap:var(--sp-2);align-items:center;margin-top:var(--sp-1);flex-wrap:wrap">' +
                         '<span class="' + badgeCls + '">' + accountLabel + '</span>' +
                         '<span class="fin-meta" style="margin-top:0">' + (t.category || 'uncategorized').toUpperCase() + ' · ' + date + ' · ' + t.currency + '</span>' +
@@ -502,7 +565,9 @@
                     '<div class="fin-actions">' +
                         (t.direction === 'debit' ? '<button class="m-btn m-btn-sm m-btn-primary" onclick="approveTx(\'' + t.id + '\')">Approve → Expense</button>' : '') +
                         '<button class="m-btn m-btn-sm" onclick="rejectTx(\'' + t.id + '\')">Ignore</button>' +
+                        '<button class="m-btn m-btn-sm" id="tx-details-btn-' + t.id + '" onclick="toggleTxDetails(\'' + t.id + '\')">▸ Details</button>' +
                     '</div>' +
+                    '<div id="tx-details-' + t.id + '" style="display:none;margin-top:var(--sp-2)"></div>' +
                 '</div>';
             }).join('');
         }
