@@ -90,16 +90,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             agent_model="gpt-4o",
         )
 
-        # Banking sync service with Fintoc + GoCardless adapters
+        # Banking sync service with Fintoc adapter
         from chief_of_staff.domain.services.bank_sync import BankSyncService
         from chief_of_staff.infra.banking.fintoc import FintocAdapter
-        from chief_of_staff.infra.banking.gocardless import GoCardlessAdapter
         providers = {
             "fintoc": FintocAdapter(api_key=settings.fintoc_api_key.get_secret_value()),
-            "gocardless": GoCardlessAdapter(
-                secret_id=settings.gocardless_secret_id.get_secret_value(),
-                secret_key=settings.gocardless_secret_key.get_secret_value(),
-            ),
         }
         app.state.bank_sync = BankSyncService(
             session_factory=app.state.session_factory,

@@ -84,7 +84,6 @@
         <div id="bankAccounts"></div>
         <div style="display:flex;gap:var(--sp-2);margin-top:var(--sp-2);flex-wrap:wrap">
             <button class="m-btn m-btn-sm" onclick="showLinkFintoc()">+ Link Chile Bank (Fintoc)</button>
-            <button class="m-btn m-btn-sm" onclick="showLinkN26()">+ Link N26 (GoCardless)</button>
         </div>
     </div>
 
@@ -354,49 +353,6 @@
             loadBankAccounts();
         }
 
-        function showLinkN26() {
-            document.getElementById('modalContent').innerHTML =
-                '<h2>Link N26 (GoCardless)</h2>' +
-                '<p style="font-size:12px;color:var(--text-2);margin-bottom:var(--sp-3)">Click below to generate an auth link. You\'ll be redirected to N26 to authorize access.</p>' +
-                '<div class="m-btn-row">' +
-                    '<button class="m-btn" onclick="closeModal()">Cancel</button>' +
-                    '<button class="m-btn m-btn-primary" onclick="createN26Requisition()">Generate Auth Link</button>' +
-                '</div>';
-            document.getElementById('modal').classList.add('active');
-        }
-
-        async function createN26Requisition() {
-            const res = await fetch('/api/banking/gocardless/requisition', {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({
-                    institution_id: 'N26_NTSBDEB1',
-                    redirect_url: window.location.origin + '/finance.html?gc_requisition=',
-                }),
-            });
-            const data = await res.json();
-            if (data.error) { alert('Error: ' + data.error); return; }
-            // Store requisition id in sessionStorage for confirmation after redirect
-            sessionStorage.setItem('gc_pending_requisition', data.requisition_id);
-            window.location.href = data.link;
-        }
-
-        // Check for returning GoCardless flow on page load
-        async function checkGCReturn() {
-            const params = new URLSearchParams(window.location.search);
-            const pending = sessionStorage.getItem('gc_pending_requisition');
-            if (pending && (params.has('gc_requisition') || document.referrer.includes('gocardless'))) {
-                sessionStorage.removeItem('gc_pending_requisition');
-                const res = await fetch('/api/banking/gocardless/confirm/' + pending, { method: 'POST' });
-                const data = await res.json();
-                if (data.error) { alert('N26 link failed: ' + data.error); return; }
-                alert('N26 linked: ' + data.count + ' accounts');
-                // Clean URL
-                window.history.replaceState({}, '', '/finance.html');
-                loadBankAccounts();
-            }
-        }
-
         // --- Pending transactions ---
         async function loadPendingTxs() {
             const res = await fetch('/api/banking/transactions?status=pending_review&limit=50');
@@ -441,7 +397,6 @@
         loadInvestments();
         loadBankAccounts();
         loadPendingTxs();
-        checkGCReturn();
     </script>
 </body>
 </html>

@@ -6,7 +6,7 @@ from chief_of_staff.domain.models.transaction import BankAccountInfo, BankTransa
 
 
 class BankProvider(Protocol):
-    """Abstract interface for bank data providers (Fintoc, GoCardless, etc.)."""
+    """Abstract interface for bank data providers (Fintoc, CSV imports, etc.)."""
 
     provider_name: str
 

@@ -28,8 +28,6 @@ class Settings(BaseSettings):
 
     # Banking
     fintoc_api_key: SecretStr = SecretStr("changeme")
-    gocardless_secret_id: SecretStr = SecretStr("changeme")
-    gocardless_secret_key: SecretStr = SecretStr("changeme")
 
     # Evaluator
     evaluator_model: str = "gpt-5.4"
