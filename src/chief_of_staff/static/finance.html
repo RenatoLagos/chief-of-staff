@@ -372,16 +372,53 @@
         async function uploadCsv(accountId) {
             const input = document.getElementById('csvFile');
             if (!input.files || !input.files[0]) { alert('Pick a CSV file first'); return; }
+            const fileName = input.files[0].name;
             const fd = new FormData();
             fd.append('file', input.files[0]);
-            const res = await fetch('/api/banking/accounts/' + accountId + '/import-csv', {
-                method: 'POST',
-                body: fd,
-            });
-            const data = await res.json();
-            if (data.error) { alert('Import failed: ' + data.error); return; }
-            closeModal();
-            alert('Imported: ' + data.new + ' new, ' + data.skipped + ' skipped (parsed ' + data.parsed + ')');
+
+            // Swap modal into loading state
+            document.getElementById('modalContent').innerHTML =
+                '<h2>Importing CSV</h2>' +
+                '<div class="m-loading">Parsing ' + escHtml(fileName) + '</div>';
+
+            let data;
+            try {
+                const res = await fetch('/api/banking/accounts/' + accountId + '/import-csv', {
+                    method: 'POST',
+                    body: fd,
+                });
+                data = await res.json();
+            } catch (err) {
+                document.getElementById('modalContent').innerHTML =
+                    '<h2 style="color:var(--accent-red)">Import Failed</h2>' +
+                    '<p style="font-size:12px;color:var(--text-2)">Network error: ' + escHtml(String(err)) + '</p>' +
+                    '<div class="m-btn-row"><button class="m-btn" onclick="closeModal()">Close</button></div>';
+                return;
+            }
+
+            if (data.error) {
+                document.getElementById('modalContent').innerHTML =
+                    '<h2 style="color:var(--accent-red)">Import Failed</h2>' +
+                    '<p style="font-size:12px;color:var(--text-2)">' + escHtml(data.error) + '</p>' +
+                    '<div class="m-btn-row"><button class="m-btn" onclick="closeModal()">Close</button></div>';
+                return;
+            }
+
+            // Success — show confirmation panel with counts
+            const parsed = data.parsed || 0;
+            const added = data.new || 0;
+            const skipped = data.skipped || 0;
+            document.getElementById('modalContent').innerHTML =
+                '<h2 style="color:var(--accent-teal)">Import Complete</h2>' +
+                '<p style="font-size:12px;color:var(--text-2);margin-bottom:var(--sp-3)">' + escHtml(fileName) + '</p>' +
+                '<div style="display:flex;gap:var(--sp-3);margin-bottom:var(--sp-3);font-family:var(--font-mono);font-size:11px">' +
+                    '<div><div style="color:var(--text-3);font-size:9px;letter-spacing:0.08em">PARSED</div><div style="font-size:20px;color:var(--text-1)">' + parsed + '</div></div>' +
+                    '<div><div style="color:var(--text-3);font-size:9px;letter-spacing:0.08em">NEW</div><div style="font-size:20px;color:var(--accent-green)">' + added + '</div></div>' +
+                    '<div><div style="color:var(--text-3);font-size:9px;letter-spacing:0.08em">SKIPPED</div><div style="font-size:20px;color:var(--text-3)">' + skipped + '</div></div>' +
+                '</div>' +
+                (added > 0 ? '<p style="font-size:11px;color:var(--text-3);margin-bottom:var(--sp-2)">New transactions are in MOD::PENDING below, ready for review.</p>' : '') +
+                '<div class="m-btn-row"><button class="m-btn m-btn-primary" onclick="closeModal()">Close</button></div>';
+
             loadBankAccounts();
             loadPendingTxs();
         }
@@ -418,24 +455,50 @@
         }
 
         // --- Pending transactions ---
+        function formatCurrency(amount, currency) {
+            try {
+                return new Intl.NumberFormat('en', {
+                    style: 'currency',
+                    currency: currency,
+                    currencyDisplay: 'narrowSymbol',
+                }).format(amount);
+            } catch (e) {
+                // Unknown currency code — fall back to plain number + code
+                return fmt(amount) + ' ' + currency;
+            }
+        }
+
+        const ACCOUNT_BADGE_COLORS = ['teal', 'cyan', 'lime', 'magenta', 'orange'];
+        function accountBadgeClass(accountId) {
+            // Deterministic color per account so the same account keeps the same badge color.
+            let hash = 0;
+            for (let i = 0; i < accountId.length; i++) hash = (hash * 31 + accountId.charCodeAt(i)) | 0;
+            return 'm-badge m-badge-' + ACCOUNT_BADGE_COLORS[Math.abs(hash) % ACCOUNT_BADGE_COLORS.length];
+        }
+
         async function loadPendingTxs() {
             const res = await fetch('/api/banking/transactions?status=pending_review&limit=50');
             const txs = await res.json();
             const el = document.getElementById('pendingTxs');
             if (!txs.length) {
-                el.innerHTML = '<div class="m-empty">No pending transactions. Sync to import.</div>';
+                el.innerHTML = '<div class="m-empty">No pending transactions. Sync or import a CSV to get started.</div>';
                 return;
             }
             el.innerHTML = txs.map(t => {
                 const date = new Date(t.transaction_date).toLocaleDateString('en', {month:'short', day:'numeric'});
                 const sign = t.direction === 'debit' ? '-' : '+';
                 const color = t.direction === 'debit' ? 'var(--accent-red)' : 'var(--accent-green)';
+                const accountLabel = escHtml(t.account_institution + ' · ' + t.account_name);
+                const badgeCls = accountBadgeClass(t.account_id);
                 return '<div class="fin-card">' +
                     '<div class="fin-top">' +
                         '<span class="fin-name">' + escHtml(t.merchant || t.description || 'Transaction') + '</span>' +
-                        '<span class="fin-amount" style="color:' + color + '">' + sign + '$' + fmt(t.amount) + '</span>' +
+                        '<span class="fin-amount" style="color:' + color + '">' + sign + formatCurrency(t.amount, t.currency) + '</span>' +
                     '</div>' +
-                    '<div class="fin-meta">' + (t.category || 'uncategorized').toUpperCase() + ' · ' + date + ' · ' + t.currency + '</div>' +
+                    '<div style="display:flex;gap:var(--sp-2);align-items:center;margin-top:var(--sp-1);flex-wrap:wrap">' +
+                        '<span class="' + badgeCls + '">' + accountLabel + '</span>' +
+                        '<span class="fin-meta" style="margin-top:0">' + (t.category || 'uncategorized').toUpperCase() + ' · ' + date + ' · ' + t.currency + '</span>' +
+                    '</div>' +
                     '<div class="fin-actions">' +
                         (t.direction === 'debit' ? '<button class="m-btn m-btn-sm m-btn-primary" onclick="approveTx(\'' + t.id + '\')">Approve → Expense</button>' : '') +
                         '<button class="m-btn m-btn-sm" onclick="rejectTx(\'' + t.id + '\')">Ignore</button>' +

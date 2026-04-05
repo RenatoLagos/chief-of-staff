@@ -35,6 +35,8 @@ class AccountOut(BaseModel):
 class TransactionOut(BaseModel):
     id: UUID
     account_id: UUID
+    account_institution: str
+    account_name: str
     amount: float
     currency: str
     description: str | None
@@ -242,19 +244,25 @@ async def list_transactions(
 ) -> list[TransactionOut]:
     uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
     async with uow:
-        stmt = select(BankTransactionRow).order_by(desc(BankTransactionRow.transaction_date)).limit(limit)
+        stmt = (
+            select(BankTransactionRow, BankAccountRow)
+            .join(BankAccountRow, BankAccountRow.id == BankTransactionRow.account_id)
+            .order_by(desc(BankTransactionRow.transaction_date))
+            .limit(limit)
+        )
         if status:
             stmt = stmt.where(BankTransactionRow.status == status)
-        rows = (await uow._session.execute(stmt)).scalars().all()
+        rows = (await uow._session.execute(stmt)).all()
     return [
         TransactionOut(
-            id=r.id, account_id=r.account_id,
-            amount=float(r.amount), currency=r.currency,
-            description=r.description, merchant=r.merchant,
-            transaction_date=r.transaction_date, direction=r.direction,
-            category=r.category, status=r.status,
+            id=tx.id, account_id=tx.account_id,
+            account_institution=acc.institution, account_name=acc.account_name,
+            amount=float(tx.amount), currency=tx.currency,
+            description=tx.description, merchant=tx.merchant,
+            transaction_date=tx.transaction_date, direction=tx.direction,
+            category=tx.category, status=tx.status,
         )
-        for r in rows
+        for tx, acc in rows
     ]
 
 
