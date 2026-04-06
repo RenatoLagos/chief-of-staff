@@ -12,6 +12,7 @@ from sqlalchemy import and_, func, select, update
 from chief_of_staff.domain.models.base import new_id
 from chief_of_staff.infra.database.orm import (
     BankTransactionRow,
+    BudgetTargetRow,
     DebtRow,
     ExpenseRow,
     IncomeRow,
@@ -74,6 +75,19 @@ class InvestmentOut(BaseModel):
     created_at: datetime
 
 
+class BudgetTargetIn(BaseModel):
+    category: str
+    monthly_limit: float
+    currency: str = "CLP"
+
+
+class BudgetTargetOut(BaseModel):
+    id: UUID
+    category: str
+    monthly_limit: float
+    currency: str
+
+
 class FinancialOverview(BaseModel):
     total_expenses: float
     expenses_by_category: dict[str, float]
@@ -87,6 +101,7 @@ class FinancialOverview(BaseModel):
     total_investment_value: float
     investment_roi_percent: float
     net_worth_estimate: float
+    budgets: dict[str, float]  # category → monthly_limit
 
 
 # Categories excluded from cashflow — they represent internal movements
@@ -236,6 +251,55 @@ async def delete_investment(request: Request, inv_id: UUID) -> dict:
     async with uow:
         await uow._session.execute(
             update(InvestmentRow).where(InvestmentRow.id == inv_id).values(status="deleted")
+        )
+        await uow.commit()
+    return {"status": "deleted"}
+
+
+# --- Budget Targets ---
+
+@router.get("/budgets", response_model=list[BudgetTargetOut])
+async def list_budgets(request: Request) -> list[BudgetTargetOut]:
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    async with uow:
+        rows = (await uow._session.execute(select(BudgetTargetRow))).scalars().all()
+    return [BudgetTargetOut(id=r.id, category=r.category, monthly_limit=float(r.monthly_limit), currency=r.currency) for r in rows]
+
+
+@router.post("/budgets", response_model=BudgetTargetOut)
+async def set_budget(request: Request, payload: BudgetTargetIn) -> BudgetTargetOut:
+    """Set or update a monthly budget for a category."""
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    async with uow:
+        existing = (await uow._session.execute(
+            select(BudgetTargetRow).where(BudgetTargetRow.category == payload.category)
+        )).scalar_one_or_none()
+        if existing:
+            await uow._session.execute(
+                update(BudgetTargetRow).where(BudgetTargetRow.id == existing.id)
+                .values(monthly_limit=Decimal(str(payload.monthly_limit)), currency=payload.currency)
+            )
+            await uow.commit()
+            return BudgetTargetOut(id=existing.id, category=payload.category, monthly_limit=payload.monthly_limit, currency=payload.currency)
+        bid = new_id()
+        uow._session.add(BudgetTargetRow(
+            id=bid, category=payload.category,
+            monthly_limit=Decimal(str(payload.monthly_limit)), currency=payload.currency,
+        ))
+        await uow.commit()
+    return BudgetTargetOut(id=bid, category=payload.category, monthly_limit=payload.monthly_limit, currency=payload.currency)
+
+
+@router.delete("/budgets/{category}")
+async def delete_budget(request: Request, category: str) -> dict:
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    async with uow:
+        await uow._session.execute(
+            update(BudgetTargetRow).where(BudgetTargetRow.category == category)
+        )
+        from sqlalchemy import delete as sa_delete
+        await uow._session.execute(
+            sa_delete(BudgetTargetRow).where(BudgetTargetRow.category == category)
         )
         await uow.commit()
     return {"status": "deleted"}
@@ -412,6 +476,12 @@ async def financial_overview(
         total_value = sum(float(i.current_value) for i in inv_rows)
         roi = round((total_value - total_invested) / total_invested * 100, 2) if total_invested > 0 else 0
 
+        # Budget targets
+        budget_rows = (await uow._session.execute(
+            select(BudgetTargetRow)
+        )).scalars().all()
+        budgets = {r.category: float(r.monthly_limit) for r in budget_rows}
+
     return FinancialOverview(
         total_expenses=total_expenses,
         expenses_by_category=expenses_by_category,
@@ -425,4 +495,5 @@ async def financial_overview(
         total_investment_value=total_value,
         investment_roi_percent=roi,
         net_worth_estimate=total_value - total_remaining,
+        budgets=budgets,
     )

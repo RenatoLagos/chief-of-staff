@@ -391,6 +391,18 @@ class BankAccountRow(Base):
     )
 
 
+class BudgetTargetRow(Base):
+    __tablename__ = "budget_targets"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    category: Mapped[str] = mapped_column(String(50), nullable=False, unique=True)
+    monthly_limit: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    currency: Mapped[str] = mapped_column(String(10), nullable=False, default="CLP")
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
 class MerchantRuleRow(Base):
     __tablename__ = "merchant_rules"
 

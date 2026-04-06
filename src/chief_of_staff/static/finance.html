@@ -98,7 +98,8 @@
         <div class="m-section-header">
             <span class="m-panel-id" style="color:var(--accent-red)">MOD::EXPENSES</span>
             <h2 class="m-section-title">Expenses by Category</h2>
-            <span id="expensesTotal" style="margin-left:auto;font-family:var(--font-display);font-size:14px;font-weight:700;color:var(--accent-red)"></span>
+            <button class="m-btn m-btn-sm" style="margin-left:auto" onclick="showSetBudgets()">Set Budgets</button>
+            <span id="expensesTotal" style="margin-left:var(--sp-2);font-family:var(--font-display);font-size:14px;font-weight:700;color:var(--accent-red)"></span>
         </div>
         <div id="expenseCatList"><div class="m-empty">No expenses this period.</div></div>
     </div>
@@ -134,6 +135,45 @@
         document.getElementById('modal').addEventListener('click', e => { if (e.target === e.currentTarget) closeModal(); });
         function escHtml(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
         const fmt = (n) => n.toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+        // --- Budget management ---
+        async function showSetBudgets() {
+            const cats = _categoryTaxonomy.expense || [];
+            const rows = cats.filter(c => c !== 'transfer_out' && c !== 'other').map(c => {
+                const current = _budgets[c] || '';
+                return '<div style="display:flex;align-items:center;gap:var(--sp-2);margin-bottom:var(--sp-1)">' +
+                    '<span style="font-family:var(--font-mono);font-size:10px;text-transform:uppercase;letter-spacing:0.06em;min-width:120px;color:var(--text-2)">' + c.replace(/_/g, ' ') + '</span>' +
+                    '<input class="m-input" style="max-width:140px;font-size:11px" type="number" step="1" id="budget-' + c + '" value="' + current + '" placeholder="No limit">' +
+                '</div>';
+            }).join('');
+            document.getElementById('modalContent').innerHTML =
+                '<h2>Set Monthly Budgets</h2>' +
+                '<p style="font-size:12px;color:var(--text-2);margin-bottom:var(--sp-3)">Set a monthly spending limit per category. Leave empty for no limit. Currency: CLP.</p>' +
+                rows +
+                '<div class="m-btn-row"><button class="m-btn" onclick="closeModal()">Cancel</button><button class="m-btn m-btn-primary" onclick="saveBudgets()">Save</button></div>';
+            document.getElementById('modal').classList.add('active');
+        }
+
+        async function saveBudgets() {
+            const cats = _categoryTaxonomy.expense || [];
+            for (const c of cats) {
+                if (c === 'transfer_out' || c === 'other') continue;
+                const input = document.getElementById('budget-' + c);
+                if (!input) continue;
+                const val = parseFloat(input.value);
+                if (val > 0) {
+                    await fetch('/api/finance/budgets', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({category: c, monthly_limit: val, currency: 'CLP'}),
+                    });
+                } else if (_budgets[c]) {
+                    await fetch('/api/finance/budgets/' + c, { method: 'DELETE' });
+                }
+            }
+            closeModal();
+            loadOverview();
+        }
 
         // --- Manual entry ---
         function showManualEntry() {
@@ -273,9 +313,14 @@
                 <div class="m-stat"><div class="m-stat-value ${d.net_worth_estimate >= 0 ? 'm-green' : 'm-red'}">$${fmt(d.net_worth_estimate)}</div><div class="m-stat-label">Net Worth Est.</div></div>
             `;
 
+            // Store budgets for the expense bars renderer
+            _budgets = d.budgets || {};
+
             // Trigger category detail views
             loadCashflowDetails();
         }
+
+        let _budgets = {};
 
         // --- Debts ---
         async function loadDebts() {
@@ -930,14 +975,31 @@
             const sorted = Object.entries(groups).sort((a,b) => b[1].total - a[1].total);
             const maxTotal = sorted[0][1].total;
 
+            const isExpense = sign === '-';
+
             el.innerHTML = sorted.map(([cat, g]) => {
                 const pct = (g.total / maxTotal * 100).toFixed(0);
                 const catId = elId + '-' + cat.replace(/\W/g, '_');
+                const budget = isExpense ? _budgets[cat] : null;
+                let budgetIndicator = '';
+                let barColor = accentColor;
+                if (budget && budget > 0) {
+                    const usedPct = (g.total / budget * 100).toFixed(0);
+                    if (usedPct >= 100) {
+                        barColor = 'var(--accent-red)';
+                        budgetIndicator = '<span class="m-badge m-badge-red" style="font-size:8px;margin-left:4px">OVER ' + usedPct + '%</span>';
+                    } else if (usedPct >= 80) {
+                        barColor = 'var(--accent-orange)';
+                        budgetIndicator = '<span class="m-badge m-badge-orange" style="font-size:8px;margin-left:4px">' + usedPct + '%</span>';
+                    } else {
+                        budgetIndicator = '<span style="font-family:var(--font-mono);font-size:8px;color:var(--text-3);margin-left:4px">' + usedPct + '%</span>';
+                    }
+                }
                 return '<div style="margin-bottom:var(--sp-2)">' +
                     '<div class="fin-exp-row" style="cursor:pointer" onclick="toggleCatGroup(\'' + catId + '\')">' +
-                        '<span class="fin-cat">' + cat.replace(/_/g, ' ') + '</span>' +
-                        '<div class="fin-bar-bg"><div class="fin-bar-fill" style="width:' + pct + '%;background:' + accentColor + '"></div></div>' +
-                        '<span class="fin-val" style="color:' + accentColor + '">' + sign + formatCurrency(g.total, mainCur) + '</span>' +
+                        '<span class="fin-cat">' + cat.replace(/_/g, ' ') + budgetIndicator + '</span>' +
+                        '<div class="fin-bar-bg"><div class="fin-bar-fill" style="width:' + pct + '%;background:' + barColor + '"></div></div>' +
+                        '<span class="fin-val" style="color:' + barColor + '">' + sign + formatCurrency(g.total, mainCur) + (budget ? '<span style="font-size:8px;color:var(--text-3)"> / ' + formatCurrency(budget, mainCur) + '</span>' : '') + '</span>' +
                         '<span style="font-family:var(--font-mono);font-size:9px;color:var(--text-3);min-width:24px;text-align:right">' + g.txs.length + '</span>' +
                     '</div>' +
                     '<div id="' + catId + '" style="display:none;margin-top:var(--sp-1);margin-left:var(--sp-4);border-left:2px solid var(--line-subtle);padding-left:var(--sp-3)">' +
