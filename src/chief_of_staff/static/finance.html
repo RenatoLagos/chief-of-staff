@@ -694,7 +694,12 @@
             });
             const data = await res.json();
             if (data.error) { alert('Approve failed: ' + data.error); return; }
+            if (data.debt_created) {
+                alert('Approved as income + debt auto-created in MOD::DEBTS for the personal loan.');
+                loadDebts();
+            }
             loadPendingTxs();
+            loadApprovedTxs();
             loadOverview();
         }
 

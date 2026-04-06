@@ -16,6 +16,7 @@ from chief_of_staff.domain.ports.llm import LLMResponse
 from chief_of_staff.infra.database.orm import (
     BankAccountRow,
     BankTransactionRow,
+    DebtRow,
     ExpenseRow,
     IncomeRow,
 )
@@ -344,13 +345,30 @@ class BankSyncService:
                 source=tx.merchant,
                 received_at=tx.transaction_date,
             ))
+            # Auto-create debt when approving a personal loan
+            debt_id = None
+            if category == "personal_loan":
+                debt_id = new_id()
+                uow._session.add(DebtRow(
+                    id=debt_id,
+                    creditor=tx.merchant or description_text or "Personal loan",
+                    description=f"Auto-created from bank tx: {tx.description or ''}".strip(),
+                    total_amount=tx.amount,
+                    remaining_amount=tx.amount,
+                    currency=tx.currency,
+                ))
+
             await uow._session.execute(
                 update(BankTransactionRow)
                 .where(BankTransactionRow.id == tx_id)
                 .values(status="approved", income_id=income_id, category=category)
             )
             await uow.commit()
-            return {"kind": "income", "id": str(income_id), "category": category, "status": "approved"}
+            result = {"kind": "income", "id": str(income_id), "category": category, "status": "approved"}
+            if debt_id:
+                result["debt_id"] = str(debt_id)
+                result["debt_created"] = True
+            return result
 
     async def revert_transaction(self, tx_id: EntityId) -> dict:
         """Undo an approval: delete the linked Expense/Income, return tx to pending."""
