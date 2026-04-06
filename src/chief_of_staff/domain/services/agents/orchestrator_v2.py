@@ -47,14 +47,15 @@ class MultiAgentOrchestrator:
         session_factory: async_sessionmaker,
         router_model: str = "gpt-4o-mini",
         agent_model: str = "gpt-4o",
+        finance_insights=None,
     ) -> None:
         self._client = AsyncOpenAI(api_key=openai_api_key)
         self._router_model = router_model
         self._agents: dict[str, Agent] = {
-            "financial": build_financial_agent(self._client, session_factory, agent_model),
+            "financial": build_financial_agent(self._client, session_factory, agent_model, finance_insights=finance_insights),
             "productivity": build_productivity_agent(self._client, session_factory, agent_model),
             "health": build_health_agent(self._client, session_factory, agent_model),
-            "strategy": build_strategy_agent(self._client, session_factory, agent_model),
+            "strategy": build_strategy_agent(self._client, session_factory, agent_model, finance_insights=finance_insights),
         }
 
     async def _route(self, user_message: str) -> str:

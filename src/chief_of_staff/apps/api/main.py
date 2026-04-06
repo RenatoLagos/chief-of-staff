@@ -88,6 +88,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             session_factory=app.state.session_factory,
             router_model="gpt-4o-mini",
             agent_model="gpt-4o",
+            finance_insights=app.state.finance_insights,
         )
 
         # Finance insights agent — gpt-4o for quick queries, gpt-5.4 for deep analysis

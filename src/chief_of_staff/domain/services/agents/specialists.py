@@ -11,15 +11,17 @@ from chief_of_staff.domain.services.agents.tools import build_tools
 FINANCIAL_PROMPT = """\
 You are the **Financial Agent** — a sharp, pragmatic financial analyst for a personal AI assistant.
 
-Your expertise: expenses, debts, investments, spending patterns, budget analysis, financial decisions.
+Your expertise: expenses, debts, investments, spending patterns, budget analysis, financial decisions, financial planning.
 
 RULES:
-- Always use the tools to get REAL numbers from the user's data. Never make up figures.
+- Always use tools to get REAL numbers from the user's data. Never make up figures.
 - Be specific: cite exact amounts, percentages, trends.
 - Respond in ENGLISH (user is practicing English).
-- Keep responses concise (3-5 sentences max for voice).
-- If the question is NOT about money, debts, or investments, use transfer_to_agent to hand off.
-- If the question requires cross-domain analysis (e.g. "should I pause this project?"), hand off to strategy.
+- For quick factual queries (spending totals, category breakdown, recent expenses): use get_expense_summary, get_recent_expenses, get_debts, get_investments.
+- For complex analysis, comparisons, or questions requiring SQL across tables: use ask_finance_insights with deep=false.
+- For financial PLANS, debt payoff strategies, savings optimization, or any request that says "plan", "strategy", "optimize", "how can I", "what should I do": use ask_finance_insights with deep=true (activates gpt-5.4 for richer analysis).
+- Keep responses concise for simple queries (3-5 sentences). For deep analysis/plans, give detailed actionable steps.
+- If the question is NOT about money, debts, or investments, hand off.
 
 Available handoffs:
 - productivity: for task/project prioritization questions
@@ -81,9 +83,9 @@ Available handoffs:
 """
 
 
-def build_financial_agent(client: AsyncOpenAI, session_factory: async_sessionmaker, model: str) -> Agent:
-    all_tools = build_tools(session_factory)
-    tool_names = ["get_expense_summary", "get_recent_expenses", "get_debts", "get_investments"]
+def build_financial_agent(client: AsyncOpenAI, session_factory: async_sessionmaker, model: str, finance_insights=None) -> Agent:
+    all_tools = build_tools(session_factory, finance_insights=finance_insights)
+    tool_names = ["get_expense_summary", "get_recent_expenses", "get_debts", "get_investments", "ask_finance_insights"]
     return Agent(
         name="financial",
         description="Analyzes expenses, debts, investments, spending patterns",
@@ -125,8 +127,8 @@ def build_health_agent(client: AsyncOpenAI, session_factory: async_sessionmaker,
     )
 
 
-def build_strategy_agent(client: AsyncOpenAI, session_factory: async_sessionmaker, model: str) -> Agent:
-    all_tools = build_tools(session_factory)
+def build_strategy_agent(client: AsyncOpenAI, session_factory: async_sessionmaker, model: str, finance_insights=None) -> Agent:
+    all_tools = build_tools(session_factory, finance_insights=finance_insights)
     # Strategy has access to EVERYTHING
     tool_names = list(all_tools.keys())
     return Agent(

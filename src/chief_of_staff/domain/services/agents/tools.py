@@ -23,7 +23,7 @@ from chief_of_staff.infra.database.repositories.unit_of_work import SQLAlchemyUn
 from chief_of_staff.domain.services.agents.base import Tool
 
 
-def build_tools(session_factory: async_sessionmaker) -> dict[str, Tool]:
+def build_tools(session_factory: async_sessionmaker, finance_insights=None) -> dict[str, Tool]:
     """Build all tools bound to a session factory."""
 
     # ═══ FINANCIAL TOOLS ═══
@@ -256,6 +256,18 @@ def build_tools(session_factory: async_sessionmaker) -> dict[str, Tool]:
             rows = (await uow._session.execute(stmt)).scalars().all()
         return [{"name": r.name, "type": r.entity_type, "mentions": r.mention_count} for r in rows]
 
+    # ═══ FINANCE INSIGHTS TOOL (SQL + LLM) ═══
+
+    async def ask_finance_insights(question: str, deep: bool = False) -> dict:
+        """Query the financial database using natural language.
+
+        Uses SQL generation + LLM interpretation. Set deep=True for complex
+        analysis that requires gpt-5.4 (financial plans, strategy, optimization).
+        """
+        if not finance_insights:
+            return {"error": "Finance insights service not available"}
+        return await finance_insights.ask(question, deep=deep)
+
     # Build Tool objects
     tools = {
         "get_expense_summary": Tool(
@@ -386,6 +398,19 @@ def build_tools(session_factory: async_sessionmaker) -> dict[str, Tool]:
                 "required": [],
             },
             handler=get_top_entities,
+        ),
+        "ask_finance_insights": Tool(
+            name="ask_finance_insights",
+            description="Ask a natural language question about the user's finances. Runs SQL against the database and interprets results with an LLM. Set deep=true for complex analysis (financial plans, debt strategy, optimization) which uses gpt-5.4.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "question": {"type": "string", "description": "The financial question to analyze"},
+                    "deep": {"type": "boolean", "description": "Use gpt-5.4 for detailed plans/strategy. Default false.", "default": False},
+                },
+                "required": ["question"],
+            },
+            handler=ask_finance_insights,
         ),
     }
     return tools
