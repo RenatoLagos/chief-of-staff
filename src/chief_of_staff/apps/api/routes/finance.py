@@ -448,13 +448,17 @@ async def payment_reminders(request: Request, days_ahead: int = 7) -> list[Payme
 
 class InsightQuestion(BaseModel):
     question: str
+    deep: bool = False
 
 
 @router.post("/insights")
 async def ask_finance(request: Request, payload: InsightQuestion) -> dict:
-    """Ask a natural language question about your finances."""
+    """Ask a natural language question about your finances.
+
+    Set deep=true for detailed financial plans using gpt-5.4.
+    """
     insights = request.app.state.finance_insights
-    return await insights.ask(payload.question)
+    return await insights.ask(payload.question, deep=payload.deep)
 
 
 # --- Financial Overview ---

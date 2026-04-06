@@ -68,8 +68,11 @@
             <span class="m-panel-id" style="color:var(--accent-cyan)">MOD::INSIGHTS</span>
             <h2 class="m-section-title">Ask Your Finances</h2>
         </div>
-        <div style="display:flex;gap:var(--sp-2)">
+        <div style="display:flex;gap:var(--sp-2);align-items:center">
             <input class="m-input" id="insightQ" placeholder="e.g. How much did I spend on dining in March?" style="flex:1" onkeydown="if(event.key==='Enter')askInsight()">
+            <label style="display:flex;align-items:center;gap:4px;font-family:var(--font-mono);font-size:9px;color:var(--text-3);white-space:nowrap;cursor:pointer">
+                <input type="checkbox" id="insightDeep"> GPT-5.4
+            </label>
             <button class="m-btn m-btn-sm m-btn-primary" onclick="askInsight()">Ask</button>
         </div>
         <div id="insightAnswer" style="margin-top:var(--sp-2)"></div>
@@ -183,12 +186,13 @@
         async function askInsight() {
             const q = document.getElementById('insightQ').value.trim();
             if (!q) return;
+            const deep = document.getElementById('insightDeep').checked;
             const el = document.getElementById('insightAnswer');
-            el.innerHTML = '<div class="m-loading">Analyzing</div>';
+            el.innerHTML = '<div class="m-loading">' + (deep ? 'Deep analysis (GPT-5.4)' : 'Analyzing') + '</div>';
             const res = await fetch('/api/finance/insights', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({question: q}),
+                body: JSON.stringify({question: q, deep}),
             });
             const data = await res.json();
             if (data.error) {
@@ -1020,37 +1024,50 @@
                 return;
             }
 
-            // Group by category
+            // Group by category, tracking per-currency subtotals
             const groups = {};
-            let grandTotal = 0;
+            const grandByCur = {};
             txs.forEach(t => {
                 const cat = t.category || 'other';
-                if (!groups[cat]) groups[cat] = { txs: [], total: 0 };
+                if (!groups[cat]) groups[cat] = { txs: [], byCur: {} };
                 groups[cat].txs.push(t);
-                groups[cat].total += t.amount;
-                grandTotal += t.amount;
+                groups[cat].byCur[t.currency] = (groups[cat].byCur[t.currency] || 0) + t.amount;
+                grandByCur[t.currency] = (grandByCur[t.currency] || 0) + t.amount;
             });
 
-            // Detect most common currency for the total display
+            // Main currency = the one with the most transaction count
             const curCounts = {};
             txs.forEach(t => { curCounts[t.currency] = (curCounts[t.currency] || 0) + 1; });
             const mainCur = Object.entries(curCounts).sort((a,b) => b[1] - a[1])[0][0];
-            totalEl.textContent = sign + formatCurrency(grandTotal, mainCur);
 
-            // Sort categories by total descending
-            const sorted = Object.entries(groups).sort((a,b) => b[1].total - a[1].total);
-            const maxTotal = sorted[0][1].total;
+            // Grand total display: each currency separately
+            totalEl.innerHTML = Object.entries(grandByCur)
+                .sort((a,b) => a[0] === mainCur ? -1 : 1)
+                .map(([cur, amt]) => sign + formatCurrency(amt, cur))
+                .join(' <span style="color:var(--text-3);font-size:10px">+</span> ');
+
+            // Sort categories by main-currency total descending
+            const sorted = Object.entries(groups).sort((a,b) => (b[1].byCur[mainCur] || 0) - (a[1].byCur[mainCur] || 0));
+            const maxTotal = sorted[0][1].byCur[mainCur] || 1;
 
             const isExpense = sign === '-';
 
             el.innerHTML = sorted.map(([cat, g]) => {
-                const pct = (g.total / maxTotal * 100).toFixed(0);
+                const mainAmt = g.byCur[mainCur] || 0;
+                const pct = (mainAmt / maxTotal * 100).toFixed(0);
                 const catId = elId + '-' + cat.replace(/\W/g, '_');
                 const budget = isExpense ? _budgets[cat] : null;
+
+                // Multi-currency amount display
+                const amtParts = Object.entries(g.byCur)
+                    .sort((a,b) => a[0] === mainCur ? -1 : 1)
+                    .map(([cur, amt]) => sign + formatCurrency(amt, cur));
+                const amtDisplay = amtParts.join(' + ');
+
                 let budgetIndicator = '';
                 let barColor = accentColor;
                 if (budget && budget > 0) {
-                    const usedPct = (g.total / budget * 100).toFixed(0);
+                    const usedPct = (mainAmt / budget * 100).toFixed(0);
                     if (usedPct >= 100) {
                         barColor = 'var(--accent-red)';
                         budgetIndicator = '<span class="m-badge m-badge-red" style="font-size:8px;margin-left:4px">OVER ' + usedPct + '%</span>';
@@ -1065,7 +1082,7 @@
                     '<div class="fin-exp-row" style="cursor:pointer" onclick="toggleCatGroup(\'' + catId + '\')">' +
                         '<span class="fin-cat">' + cat.replace(/_/g, ' ') + budgetIndicator + '</span>' +
                         '<div class="fin-bar-bg"><div class="fin-bar-fill" style="width:' + pct + '%;background:' + barColor + '"></div></div>' +
-                        '<span class="fin-val" style="color:' + barColor + '">' + sign + formatCurrency(g.total, mainCur) + (budget ? '<span style="font-size:8px;color:var(--text-3)"> / ' + formatCurrency(budget, mainCur) + '</span>' : '') + '</span>' +
+                        '<span class="fin-val" style="color:' + barColor + '">' + amtDisplay + (budget ? '<span style="font-size:8px;color:var(--text-3)"> / ' + formatCurrency(budget, mainCur) + '</span>' : '') + '</span>' +
                         '<span style="font-family:var(--font-mono);font-size:9px;color:var(--text-3);min-width:24px;text-align:right">' + g.txs.length + '</span>' +
                     '</div>' +
                     '<div id="' + catId + '" style="display:none;margin-top:var(--sp-1);margin-left:var(--sp-4);border-left:2px solid var(--line-subtle);padding-left:var(--sp-3)">' +

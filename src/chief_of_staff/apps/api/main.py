@@ -90,11 +90,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             agent_model="gpt-4o",
         )
 
-        # Finance insights agent
+        # Finance insights agent — gpt-4o for quick queries, gpt-5.4 for deep analysis
         from chief_of_staff.domain.services.finance_insights import FinanceInsightsService
+        from chief_of_staff.infra.llm.openai_chat import OpenAILLM
+        insights_llm = OpenAILLM(api_key=openai_key, model="gpt-4o")
+        deep_insights_llm = OpenAILLM(api_key=openai_key, model=settings.evaluator_model)
         app.state.finance_insights = FinanceInsightsService(
             session_factory=app.state.session_factory,
-            llm=classifier_llm,
+            llm=insights_llm,
+            deep_llm=deep_insights_llm,
         )
 
         # Banking sync service with Fintoc adapter

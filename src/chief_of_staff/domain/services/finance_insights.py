@@ -70,15 +70,23 @@ class FinanceInsightsService:
         self,
         session_factory: async_sessionmaker,
         llm: Any,
+        deep_llm: Any | None = None,
     ) -> None:
         self._sf = session_factory
         self._llm = llm
+        self._deep_llm = deep_llm or llm
 
-    async def ask(self, question: str) -> dict:
-        """Process a natural language finance question. Returns {answer, sql, rows}."""
+    async def ask(self, question: str, deep: bool = False) -> dict:
+        """Process a natural language finance question. Returns {answer, sql, rows}.
+
+        When deep=True, uses the deep LLM (gpt-5.4) for richer analysis
+        and actionable recommendations. Default uses gpt-4o for fast answers.
+        """
+        llm = self._deep_llm if deep else self._llm
+
         # Step 1: Ask LLM to generate SQL
         try:
-            sql_response = await self._llm.generate(
+            sql_response = await llm.generate(
                 prompt=f"User question: {question}",
                 system=INSIGHTS_SYSTEM,
                 max_tokens=500,
@@ -132,10 +140,10 @@ class FinanceInsightsService:
                 f"Explanation: {explanation}\n\n"
                 f"Results ({len(rows)} rows, showing first 50):\n{rows_str}"
             )
-            answer_response = await self._llm.generate(
+            answer_response = await llm.generate(
                 prompt=answer_prompt,
                 system=ANSWER_SYSTEM,
-                max_tokens=500,
+                max_tokens=1000 if deep else 500,
                 temperature=0.0,
             )
             answer = answer_response.content.strip()
