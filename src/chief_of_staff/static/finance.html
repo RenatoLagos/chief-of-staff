@@ -78,13 +78,24 @@
         </div>
     </div>
 
+    <!-- MOD::INCOMES -->
+    <div class="m-section">
+        <div class="m-section-header">
+            <span class="m-panel-id" style="color:var(--accent-green)">MOD::INCOMES</span>
+            <h2 class="m-section-title">Incomes by Category</h2>
+            <span id="incomesTotal" style="margin-left:auto;font-family:var(--font-display);font-size:14px;font-weight:700;color:var(--accent-green)"></span>
+        </div>
+        <div id="incomeCatList"><div class="m-empty">No incomes this period.</div></div>
+    </div>
+
     <!-- MOD::EXPENSES -->
     <div class="m-section">
         <div class="m-section-header">
-            <span class="m-panel-id">MOD::EXPENSES</span>
+            <span class="m-panel-id" style="color:var(--accent-red)">MOD::EXPENSES</span>
             <h2 class="m-section-title">Expenses by Category</h2>
+            <span id="expensesTotal" style="margin-left:auto;font-family:var(--font-display);font-size:14px;font-weight:700;color:var(--accent-red)"></span>
         </div>
-        <div class="fin-exp-bars" id="expenseBars"></div>
+        <div id="expenseCatList"><div class="m-empty">No expenses this period.</div></div>
     </div>
 
     <!-- MOD::DEBTS -->
@@ -107,15 +118,6 @@
         <div id="investmentList"></div>
     </div>
 
-    <!-- MOD::APPROVED -->
-    <div class="m-section">
-        <div class="m-section-header">
-            <span class="m-panel-id" style="color:var(--accent-green)">MOD::APPROVED</span>
-            <h2 class="m-section-title">Approved Transactions</h2>
-            <span id="approvedCount" class="m-badge m-badge-green" style="margin-left:var(--sp-2);display:none"></span>
-        </div>
-        <div id="approvedTxs"><div class="m-empty">No approved transactions yet.</div></div>
-    </div>
 
     <!-- Modal -->
     <div class="m-modal-overlay" id="modal">
@@ -266,13 +268,8 @@
                 <div class="m-stat"><div class="m-stat-value ${d.net_worth_estimate >= 0 ? 'm-green' : 'm-red'}">$${fmt(d.net_worth_estimate)}</div><div class="m-stat-label">Net Worth Est.</div></div>
             `;
 
-            // Expense bars
-            const barsEl = document.getElementById('expenseBars');
-            const maxExp = Math.max(...Object.values(d.expenses_by_category), 1);
-            barsEl.innerHTML = Object.entries(d.expenses_by_category).sort((a,b) => b[1]-a[1]).map(([cat, amount]) => {
-                const pct = (amount / maxExp * 100).toFixed(0);
-                return `<div class="fin-exp-row"><span class="fin-cat">${cat}</span><div class="fin-bar-bg"><div class="fin-bar-fill" style="width:${pct}%"></div></div><span class="fin-val">$${fmt(amount)}</span></div>`;
-            }).join('');
+            // Trigger category detail views
+            loadCashflowDetails();
         }
 
         // --- Debts ---
@@ -872,7 +869,6 @@
                 loadDebts();
             }
             loadPendingTxs();
-            loadApprovedTxs();
             loadOverview();
         }
 
@@ -881,69 +877,87 @@
             loadPendingTxs();
         }
 
-        // --- Approved transactions ---
-        let _approvedVisible = 10;
+        // --- Cashflow detail views (incomes + expenses by category, expandable) ---
 
-        function renderApprovedCard(t) {
-            const date = new Date(t.transaction_date).toLocaleDateString('en', {month:'short', day:'numeric'});
-            const isDebit = t.direction === 'debit';
-            const sign = isDebit ? '-' : '+';
-            const color = isDebit ? 'var(--accent-red)' : 'var(--accent-green)';
-            const kindBadge = isDebit
-                ? '<span class="m-badge m-badge-red">EXPENSE</span>'
-                : '<span class="m-badge m-badge-green">INCOME</span>';
-            const catBadge = '<span class="m-badge">' + ((t.category || 'other').replace(/_/g, ' ')).toUpperCase() + '</span>';
-            const accountLabel = escHtml(t.account_institution + ' · ' + t.account_name);
-            const badgeCls = accountBadgeClass(t.account_id);
-            const title = t.merchant || t.description || 'Transaction';
-            return '<div class="fin-card">' +
-                '<div class="fin-top">' +
-                    '<span class="fin-name">' + escHtml(title) + '</span>' +
-                    '<span class="fin-amount" style="color:' + color + '">' + sign + formatCurrency(t.amount, t.currency) + '</span>' +
-                '</div>' +
-                '<div style="display:flex;gap:var(--sp-2);align-items:center;margin-top:var(--sp-1);flex-wrap:wrap">' +
-                    kindBadge + catBadge +
-                    '<span class="' + badgeCls + '">' + accountLabel + '</span>' +
-                    '<span class="fin-meta" style="margin-top:0">' + date + ' · ' + t.currency + '</span>' +
-                '</div>' +
-                '<div class="fin-actions">' +
-                    '<button class="m-btn m-btn-sm m-btn-danger" onclick="revertTx(\'' + t.id + '\')">Revert → Pending</button>' +
-                '</div>' +
-            '</div>';
+        async function loadCashflowDetails() {
+            let url = '/api/banking/transactions?status=approved&limit=500';
+            if (_filterYear && _filterMonth) {
+                url += '&year=' + _filterYear + '&month=' + _filterMonth;
+            }
+            const res = await fetch(url);
+            const txs = await res.json();
+
+            const incomes = txs.filter(t => t.direction === 'credit');
+            const expenses = txs.filter(t => t.direction === 'debit');
+
+            renderCategoryGroup('incomeCatList', 'incomesTotal', incomes, 'var(--accent-green)', '+');
+            renderCategoryGroup('expenseCatList', 'expensesTotal', expenses, 'var(--accent-red)', '-');
         }
 
-        let _approvedAll = [];
+        function renderCategoryGroup(elId, totalElId, txs, accentColor, sign) {
+            const el = document.getElementById(elId);
+            const totalEl = document.getElementById(totalElId);
 
-        async function loadApprovedTxs() {
-            const res = await fetch('/api/banking/transactions?status=approved&limit=200');
-            _approvedAll = await res.json();
-            _approvedVisible = 10;
-            renderApprovedTxs();
-        }
-
-        function renderApprovedTxs() {
-            const el = document.getElementById('approvedTxs');
-            const countEl = document.getElementById('approvedCount');
-            const total = _approvedAll.length;
-
-            countEl.textContent = total;
-            countEl.style.display = total > 0 ? 'inline' : 'none';
-
-            if (!total) {
-                el.innerHTML = '<div class="m-empty">No approved transactions yet.</div>';
+            if (!txs.length) {
+                el.innerHTML = '<div class="m-empty">No transactions this period.</div>';
+                totalEl.textContent = '';
                 return;
             }
-            const visible = _approvedAll.slice(0, _approvedVisible);
-            const remaining = total - _approvedVisible;
-            el.innerHTML = visible.map(renderApprovedCard).join('') +
-                (remaining > 0
-                    ? '<button class="m-btn m-btn-sm" style="width:100%;margin-top:var(--sp-2)" onclick="showMoreApproved()">Show more (' + remaining + ' remaining)</button>'
-                    : '');
+
+            // Group by category
+            const groups = {};
+            let grandTotal = 0;
+            txs.forEach(t => {
+                const cat = t.category || 'other';
+                if (!groups[cat]) groups[cat] = { txs: [], total: 0 };
+                groups[cat].txs.push(t);
+                groups[cat].total += t.amount;
+                grandTotal += t.amount;
+            });
+
+            // Detect most common currency for the total display
+            const curCounts = {};
+            txs.forEach(t => { curCounts[t.currency] = (curCounts[t.currency] || 0) + 1; });
+            const mainCur = Object.entries(curCounts).sort((a,b) => b[1] - a[1])[0][0];
+            totalEl.textContent = sign + formatCurrency(grandTotal, mainCur);
+
+            // Sort categories by total descending
+            const sorted = Object.entries(groups).sort((a,b) => b[1].total - a[1].total);
+            const maxTotal = sorted[0][1].total;
+
+            el.innerHTML = sorted.map(([cat, g]) => {
+                const pct = (g.total / maxTotal * 100).toFixed(0);
+                const catId = elId + '-' + cat.replace(/\W/g, '_');
+                return '<div style="margin-bottom:var(--sp-2)">' +
+                    '<div class="fin-exp-row" style="cursor:pointer" onclick="toggleCatGroup(\'' + catId + '\')">' +
+                        '<span class="fin-cat">' + cat.replace(/_/g, ' ') + '</span>' +
+                        '<div class="fin-bar-bg"><div class="fin-bar-fill" style="width:' + pct + '%;background:' + accentColor + '"></div></div>' +
+                        '<span class="fin-val" style="color:' + accentColor + '">' + sign + formatCurrency(g.total, mainCur) + '</span>' +
+                        '<span style="font-family:var(--font-mono);font-size:9px;color:var(--text-3);min-width:24px;text-align:right">' + g.txs.length + '</span>' +
+                    '</div>' +
+                    '<div id="' + catId + '" style="display:none;margin-top:var(--sp-1);margin-left:var(--sp-4);border-left:2px solid var(--line-subtle);padding-left:var(--sp-3)">' +
+                        g.txs.map(t => {
+                            const date = new Date(t.transaction_date).toLocaleDateString('en', {month:'short', day:'numeric'});
+                            const title = t.merchant || t.description || 'Transaction';
+                            const accountLabel = escHtml(t.account_institution + ' · ' + t.account_name);
+                            return '<div style="display:flex;align-items:center;justify-content:space-between;padding:var(--sp-1) 0;border-bottom:1px solid var(--surface-2);gap:var(--sp-2);flex-wrap:wrap">' +
+                                '<div style="flex:1;min-width:120px">' +
+                                    '<div style="font-size:12px;font-weight:600">' + escHtml(title) + '</div>' +
+                                    '<div style="font-family:var(--font-mono);font-size:9px;color:var(--text-3)">' + accountLabel + ' · ' + date + '</div>' +
+                                '</div>' +
+                                '<span style="font-family:var(--font-display);font-size:13px;font-weight:700;color:' + accentColor + ';white-space:nowrap">' + sign + formatCurrency(t.amount, t.currency) + '</span>' +
+                                '<button class="m-btn m-btn-sm m-btn-danger" style="font-size:9px;padding:2px 6px" onclick="revertTx(\'' + t.id + '\')">Revert</button>' +
+                            '</div>';
+                        }).join('') +
+                    '</div>' +
+                '</div>';
+            }).join('');
         }
 
-        function showMoreApproved() {
-            _approvedVisible += 10;
-            renderApprovedTxs();
+        function toggleCatGroup(id) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.style.display = el.style.display === 'none' ? 'block' : 'none';
         }
 
         async function revertTx(id) {
@@ -951,7 +965,6 @@
             const res = await fetch('/api/banking/transactions/' + id + '/revert', { method: 'PATCH' });
             const data = await res.json();
             if (data.error) { alert('Revert failed: ' + data.error); return; }
-            loadApprovedTxs();
             loadPendingTxs();
             loadOverview();
         }
@@ -961,7 +974,6 @@
         loadDebts();
         loadInvestments();
         loadBankAccounts();
-        loadApprovedTxs();
         // Categories must load before pending txs so the per-card select has options.
         loadCategories().then(() => loadPendingTxs());
     </script>

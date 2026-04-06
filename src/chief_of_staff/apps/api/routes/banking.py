@@ -1,13 +1,14 @@
 from __future__ import annotations
 
-from datetime import datetime
+import calendar
+from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID
 
 import structlog
 from fastapi import APIRouter, Request, UploadFile
 from pydantic import BaseModel
-from sqlalchemy import desc, select, update
+from sqlalchemy import and_, desc, select, update
 
 from chief_of_staff.domain.models.base import new_id
 from chief_of_staff.domain.services.bank_sync import EXPENSE_CATEGORIES, INCOME_CATEGORIES
@@ -255,6 +256,8 @@ async def list_transactions(
     request: Request,
     status: str | None = "pending_review",
     limit: int = 100,
+    year: int | None = None,
+    month: int | None = None,
 ) -> list[TransactionOut]:
     uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
     async with uow:
@@ -266,6 +269,14 @@ async def list_transactions(
         )
         if status:
             stmt = stmt.where(BankTransactionRow.status == status)
+        if year and month:
+            _, last_day = calendar.monthrange(year, month)
+            start = datetime(year, month, 1, tzinfo=UTC)
+            end = datetime(year, month, last_day, 23, 59, 59, tzinfo=UTC)
+            stmt = stmt.where(and_(
+                BankTransactionRow.transaction_date >= start,
+                BankTransactionRow.transaction_date <= end,
+            ))
         rows = (await uow._session.execute(stmt)).all()
     return [
         TransactionOut(
