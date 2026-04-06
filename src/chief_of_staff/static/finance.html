@@ -62,22 +62,6 @@
     <!-- MOD::FINANCE -->
     <div class="m-grid m-grid-auto" id="overview" style="padding: var(--sp-3) var(--sp-4);"></div>
 
-    <!-- MOD::INSIGHTS -->
-    <div class="m-section">
-        <div class="m-section-header">
-            <span class="m-panel-id" style="color:var(--accent-cyan)">MOD::INSIGHTS</span>
-            <h2 class="m-section-title">Ask Your Finances</h2>
-        </div>
-        <div style="display:flex;gap:var(--sp-2);align-items:center">
-            <input class="m-input" id="insightQ" placeholder="e.g. How much did I spend on dining in March?" style="flex:1" onkeydown="if(event.key==='Enter')askInsight()">
-            <label style="display:flex;align-items:center;gap:4px;font-family:var(--font-mono);font-size:9px;color:var(--text-3);white-space:nowrap;cursor:pointer">
-                <input type="checkbox" id="insightDeep"> GPT-5.4
-            </label>
-            <button class="m-btn m-btn-sm m-btn-primary" onclick="askInsight()">Ask</button>
-        </div>
-        <div id="insightAnswer" style="margin-top:var(--sp-2)"></div>
-    </div>
-
     <!-- MOD::PENDING -->
     <div class="m-section">
         <div class="m-section-header">
@@ -180,30 +164,6 @@
                     '<span class="m-badge" style="border-color:' + color + ';color:' + color + '">' + label + '</span>' +
                 '</div>';
             }).join('');
-        }
-
-        // --- Insights ---
-        async function askInsight() {
-            const q = document.getElementById('insightQ').value.trim();
-            if (!q) return;
-            const deep = document.getElementById('insightDeep').checked;
-            const el = document.getElementById('insightAnswer');
-            el.innerHTML = '<div class="m-loading">' + (deep ? 'Deep analysis (GPT-5.4)' : 'Analyzing') + '</div>';
-            const res = await fetch('/api/finance/insights', {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({question: q, deep}),
-            });
-            const data = await res.json();
-            if (data.error) {
-                el.innerHTML = '<div style="color:var(--accent-red);font-size:12px">' + escHtml(data.error) + '</div>';
-                return;
-            }
-            el.innerHTML =
-                '<div style="background:var(--surface-0);border:1px solid var(--line-subtle);border-radius:var(--r-md);padding:var(--sp-3)">' +
-                    '<div style="font-size:13px;color:var(--text-1);line-height:1.6;white-space:pre-wrap">' + escHtml(data.answer) + '</div>' +
-                    '<div style="font-family:var(--font-mono);font-size:9px;color:var(--text-3);margin-top:var(--sp-2)">' + data.row_count + ' rows · SQL: ' + escHtml(data.sql || '').substring(0, 120) + '</div>' +
-                '</div>';
         }
 
         // --- Budget management ---
