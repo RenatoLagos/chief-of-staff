@@ -102,8 +102,40 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             categorizer_llm=classifier_llm,
         )
 
-        logger.info("app_started", api_port=settings.api_port)
+        # Background auto-sync: sync all bank-connected accounts every 4 hours
+        import asyncio
+        from sqlalchemy import select as sa_select
+        from chief_of_staff.infra.database.orm import BankAccountRow
+        from chief_of_staff.infra.database.repositories.unit_of_work import SQLAlchemyUnitOfWork
+
+        async def auto_sync_loop():
+            INTERVAL = 4 * 60 * 60  # 4 hours
+            await asyncio.sleep(60)  # initial delay: let the app fully start
+            while True:
+                try:
+                    uow = SQLAlchemyUnitOfWork(app.state.session_factory)
+                    async with uow:
+                        rows = (await uow._session.execute(
+                            sa_select(BankAccountRow).where(
+                                BankAccountRow.status == "active",
+                                BankAccountRow.provider != "csv",
+                            )
+                        )).scalars().all()
+                    for acc in rows:
+                        try:
+                            result = await app.state.bank_sync.sync_account(acc.id)
+                            logger.info("auto_sync_done", account_id=str(acc.id), institution=acc.institution, **result)
+                        except Exception:
+                            logger.exception("auto_sync_account_failed", account_id=str(acc.id))
+                except Exception:
+                    logger.exception("auto_sync_loop_failed")
+                await asyncio.sleep(INTERVAL)
+
+        sync_task = asyncio.create_task(auto_sync_loop())
+
+        logger.info("app_started", api_port=settings.api_port, auto_sync="enabled_4h")
         yield
+        sync_task.cancel()
         await engine.dispose()
         logger.info("app_stopped")
 

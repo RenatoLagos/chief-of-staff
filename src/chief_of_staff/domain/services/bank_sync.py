@@ -19,6 +19,7 @@ from chief_of_staff.infra.database.orm import (
     DebtRow,
     ExpenseRow,
     IncomeRow,
+    MerchantRuleRow,
 )
 from chief_of_staff.infra.database.repositories.unit_of_work import SQLAlchemyUnitOfWork
 
@@ -208,8 +209,67 @@ class BankSyncService:
 
         return {"new": new_count, "skipped": skipped_count}
 
+    async def _check_merchant_rule(self, tx: BankTransaction) -> str | None:
+        """Check if a saved merchant rule exists for this tx. Returns category or None."""
+        if not tx.merchant:
+            return None
+        merchant_lower = tx.merchant.strip().lower()
+        if not merchant_lower:
+            return None
+        async with SQLAlchemyUnitOfWork(self._sf) as uow:
+            rule = (await uow._session.execute(
+                select(MerchantRuleRow).where(
+                    MerchantRuleRow.merchant_pattern == merchant_lower,
+                    MerchantRuleRow.direction == tx.direction.value,
+                )
+            )).scalar_one_or_none()
+            if rule:
+                await uow._session.execute(
+                    update(MerchantRuleRow)
+                    .where(MerchantRuleRow.id == rule.id)
+                    .values(hit_count=rule.hit_count + 1, updated_at=datetime.now(UTC))
+                )
+                await uow.commit()
+                logger.info("merchant_rule_hit", merchant=tx.merchant, category=rule.category, hits=rule.hit_count + 1)
+                return rule.category
+        return None
+
+    async def _save_merchant_rule(
+        self, merchant: str | None, category: str, direction: str
+    ) -> None:
+        """Save or update a merchant → category mapping for future auto-categorization."""
+        if not merchant:
+            return
+        merchant_lower = merchant.strip().lower()
+        if not merchant_lower or merchant_lower in ("unknown", "transaction"):
+            return
+        async with SQLAlchemyUnitOfWork(self._sf) as uow:
+            existing = (await uow._session.execute(
+                select(MerchantRuleRow).where(
+                    MerchantRuleRow.merchant_pattern == merchant_lower,
+                    MerchantRuleRow.direction == direction,
+                )
+            )).scalar_one_or_none()
+            if existing:
+                if existing.category != category:
+                    await uow._session.execute(
+                        update(MerchantRuleRow)
+                        .where(MerchantRuleRow.id == existing.id)
+                        .values(category=category, updated_at=datetime.now(UTC))
+                    )
+                    logger.info("merchant_rule_updated", merchant=merchant_lower, old=existing.category, new=category)
+            else:
+                uow._session.add(MerchantRuleRow(
+                    id=new_id(),
+                    merchant_pattern=merchant_lower,
+                    category=category,
+                    direction=direction,
+                ))
+                logger.info("merchant_rule_created", merchant=merchant_lower, category=category)
+            await uow.commit()
+
     async def _categorize(self, tx: BankTransaction) -> tuple[str, str | None]:
-        """Categorize a transaction using the LLM. Returns (category, clean_merchant).
+        """Categorize a transaction. Checks merchant rules first, falls back to LLM.
 
         Uses EXPENSE_CATEGORIZER_SYSTEM for debits and INCOME_CATEGORIZER_SYSTEM
         for credits — different taxonomies, different prompts, different default
@@ -217,6 +277,11 @@ class BankSyncService:
         one — we strip sentinel values ("unknown"/"n/a"/etc) so the caller's
         fallback chain (clean_merchant -> tx.merchant -> tx.description) works.
         """
+        # Fast path: check saved merchant rules before calling the LLM
+        rule_category = await self._check_merchant_rule(tx)
+        if rule_category:
+            return rule_category, tx.merchant
+
         is_debit = tx.direction == TransactionDirection.DEBIT
         system_prompt = EXPENSE_CATEGORIZER_SYSTEM if is_debit else INCOME_CATEGORIZER_SYSTEM
         valid_cats = EXPENSE_CATEGORIES if is_debit else INCOME_CATEGORIES
@@ -329,6 +394,10 @@ class BankSyncService:
                     debt_matched = await self._auto_record_debt_payment(uow, tx)
 
                 await uow.commit()
+
+                # Learn: save merchant → category mapping for future auto-categorization
+                await self._save_merchant_rule(tx.merchant, category, tx.direction)
+
                 result = {"kind": "expense", "id": str(expense_id), "category": category, "status": "approved"}
                 if debt_matched:
                     result["debt_matched"] = debt_matched
@@ -373,6 +442,10 @@ class BankSyncService:
                 .values(status="approved", income_id=income_id, category=category)
             )
             await uow.commit()
+
+            # Learn: save merchant → category mapping for future auto-categorization
+            await self._save_merchant_rule(tx.merchant, category, tx.direction)
+
             result = {"kind": "income", "id": str(income_id), "category": category, "status": "approved"}
             if debt_id:
                 result["debt_id"] = str(debt_id)

@@ -391,6 +391,22 @@ class BankAccountRow(Base):
     )
 
 
+class MerchantRuleRow(Base):
+    __tablename__ = "merchant_rules"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    merchant_pattern: Mapped[str] = mapped_column(String(200), nullable=False, unique=True)
+    category: Mapped[str] = mapped_column(String(50), nullable=False)
+    direction: Mapped[str] = mapped_column(String(10), nullable=False)
+    hit_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
 class BankTransactionRow(Base):
     __tablename__ = "bank_transactions"
 
