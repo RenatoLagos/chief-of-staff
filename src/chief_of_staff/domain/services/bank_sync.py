@@ -322,8 +322,17 @@ class BankSyncService:
                     .where(BankTransactionRow.id == tx_id)
                     .values(status="approved", expense_id=expense_id, category=category)
                 )
+
+                # Auto-match debt_payment against active debts
+                debt_matched = None
+                if category == "debt_payment":
+                    debt_matched = await self._auto_record_debt_payment(uow, tx)
+
                 await uow.commit()
-                return {"kind": "expense", "id": str(expense_id), "category": category, "status": "approved"}
+                result = {"kind": "expense", "id": str(expense_id), "category": category, "status": "approved"}
+                if debt_matched:
+                    result["debt_matched"] = debt_matched
+                return result
 
             # Credit → Income
             uow._session.add(NoteRow(
@@ -369,6 +378,61 @@ class BankSyncService:
                 result["debt_id"] = str(debt_id)
                 result["debt_created"] = True
             return result
+
+    async def _auto_record_debt_payment(
+        self, uow: SQLAlchemyUnitOfWork, tx: BankTransactionRow
+    ) -> dict | None:
+        """Try to match a debt_payment tx against an active debt and record the payment.
+
+        Matches by: same currency + monthly_payment within 10% of tx amount.
+        Only auto-records if exactly ONE debt matches (ambiguous = skip).
+        Returns match info dict or None.
+        """
+        debts = (await uow._session.execute(
+            select(DebtRow).where(
+                DebtRow.status == "active",
+                DebtRow.currency == tx.currency,
+                DebtRow.monthly_payment.isnot(None),
+            )
+        )).scalars().all()
+
+        tx_amount = float(tx.amount)
+        matches = []
+        for d in debts:
+            monthly = float(d.monthly_payment)
+            if monthly <= 0:
+                continue
+            # 10% tolerance — last cuota might differ slightly
+            if abs(tx_amount - monthly) / monthly <= 0.10:
+                matches.append(d)
+
+        if len(matches) != 1:
+            if len(matches) > 1:
+                logger.info("debt_payment_ambiguous", tx_amount=tx_amount, candidates=len(matches))
+            return None
+
+        debt = matches[0]
+        payment_amount = float(debt.monthly_payment)
+        new_remaining = max(float(debt.remaining_amount) - payment_amount, 0)
+        values: dict = {"remaining_amount": Decimal(str(new_remaining))}
+        if new_remaining == 0:
+            values["status"] = "paid"
+            values["paid_at"] = datetime.now(UTC)
+
+        await uow._session.execute(
+            update(DebtRow).where(DebtRow.id == debt.id).values(**values)
+        )
+        logger.info(
+            "debt_payment_auto_recorded",
+            debt_id=str(debt.id), creditor=debt.creditor,
+            payment=payment_amount, new_remaining=new_remaining,
+        )
+        return {
+            "creditor": debt.creditor,
+            "payment": payment_amount,
+            "remaining": new_remaining,
+            "paid_off": new_remaining == 0,
+        }
 
     async def revert_transaction(self, tx_id: EntityId) -> dict:
         """Undo an approval: delete the linked Expense/Income, return tx to pending."""

@@ -707,6 +707,11 @@
                 alert('Approved as income + debt auto-created in MOD::DEBTS for the personal loan.');
                 loadDebts();
             }
+            if (data.debt_matched) {
+                const dm = data.debt_matched;
+                alert('Payment recorded on debt: ' + dm.creditor + '\nPayment: $' + fmt(dm.payment) + '\nRemaining: $' + fmt(dm.remaining) + (dm.paid_off ? '\n🎉 DEBT PAID OFF!' : ''));
+                loadDebts();
+            }
             loadPendingTxs();
             loadApprovedTxs();
             loadOverview();
