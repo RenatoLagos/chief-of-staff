@@ -305,6 +305,7 @@ class BankSyncService:
                     note_type="expense",
                     status="active",
                 ))
+                await uow._session.flush()
                 expense_id = new_id()
                 uow._session.add(ExpenseRow(
                     id=expense_id,
@@ -330,6 +331,7 @@ class BankSyncService:
                 note_type="income",
                 status="active",
             ))
+            await uow._session.flush()
             income_id = new_id()
             uow._session.add(IncomeRow(
                 id=income_id,
