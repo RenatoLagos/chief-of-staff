@@ -366,6 +366,84 @@ async def create_manual_entry(request: Request, payload: ManualEntryRequest) -> 
     return {"id": str(entry_id), "kind": note_type, "status": "created"}
 
 
+# --- Payment Reminders ---
+
+class PaymentReminder(BaseModel):
+    debt_id: UUID
+    creditor: str
+    description: str | None
+    amount: float
+    currency: str
+    due_day: int
+    due_date: str  # ISO date of the next due date
+    days_until: int
+    status: str  # "overdue", "due_today", "upcoming"
+
+
+@router.get("/reminders", response_model=list[PaymentReminder])
+async def payment_reminders(request: Request, days_ahead: int = 7) -> list[PaymentReminder]:
+    """Return active debts with payments due within the next N days."""
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    async with uow:
+        rows = (await uow._session.execute(
+            select(DebtRow).where(
+                DebtRow.status == "active",
+                DebtRow.due_day.isnot(None),
+                DebtRow.monthly_payment.isnot(None),
+            )
+        )).scalars().all()
+
+    today = datetime.now(UTC).date()
+    reminders = []
+    for d in rows:
+        # Calculate next due date
+        due_this_month = today.replace(day=min(d.due_day, 28))
+        if due_this_month < today:
+            # Already passed this month — check if it was recent (overdue window: 3 days)
+            days_since = (today - due_this_month).days
+            if days_since <= 3:
+                reminders.append(PaymentReminder(
+                    debt_id=d.id, creditor=d.creditor, description=d.description,
+                    amount=float(d.monthly_payment), currency=d.currency,
+                    due_day=d.due_day,
+                    due_date=due_this_month.isoformat(),
+                    days_until=-days_since,
+                    status="overdue",
+                ))
+            # Also show next month
+            next_month = today.month + 1
+            next_year = today.year
+            if next_month > 12:
+                next_month = 1
+                next_year += 1
+            next_due = today.replace(year=next_year, month=next_month, day=min(d.due_day, 28))
+            days_until = (next_due - today).days
+            if days_until <= days_ahead:
+                reminders.append(PaymentReminder(
+                    debt_id=d.id, creditor=d.creditor, description=d.description,
+                    amount=float(d.monthly_payment), currency=d.currency,
+                    due_day=d.due_day,
+                    due_date=next_due.isoformat(),
+                    days_until=days_until,
+                    status="upcoming",
+                ))
+        else:
+            days_until = (due_this_month - today).days
+            if days_until <= days_ahead:
+                status = "due_today" if days_until == 0 else "upcoming"
+                reminders.append(PaymentReminder(
+                    debt_id=d.id, creditor=d.creditor, description=d.description,
+                    amount=float(d.monthly_payment), currency=d.currency,
+                    due_day=d.due_day,
+                    due_date=due_this_month.isoformat(),
+                    days_until=days_until,
+                    status=status,
+                ))
+
+    reminders.sort(key=lambda r: r.days_until)
+    return reminders
+
+
 # --- Financial Insights ---
 
 class InsightQuestion(BaseModel):

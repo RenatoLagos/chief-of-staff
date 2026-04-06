@@ -56,6 +56,9 @@
         <button class="m-btn m-btn-sm m-btn-primary" onclick="showManualEntry()" style="margin-left:auto">+ Manual Entry</button>
     </div>
 
+    <!-- MOD::REMINDERS -->
+    <div id="reminders" style="padding: 0 var(--sp-4);"></div>
+
     <!-- MOD::FINANCE -->
     <div class="m-grid m-grid-auto" id="overview" style="padding: var(--sp-3) var(--sp-4);"></div>
 
@@ -148,6 +151,33 @@
         document.getElementById('modal').addEventListener('click', e => { if (e.target === e.currentTarget) closeModal(); });
         function escHtml(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
         const fmt = (n) => n.toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+        // --- Payment reminders ---
+        async function loadReminders() {
+            const res = await fetch('/api/finance/reminders?days_ahead=7');
+            const reminders = await res.json();
+            const el = document.getElementById('reminders');
+            if (!reminders.length) { el.innerHTML = ''; return; }
+            el.innerHTML = reminders.map(r => {
+                let icon, color, label;
+                if (r.status === 'overdue') {
+                    icon = '⚠'; color = 'var(--accent-red)'; label = Math.abs(r.days_until) + 'd overdue';
+                } else if (r.status === 'due_today') {
+                    icon = '⏰'; color = 'var(--accent-orange)'; label = 'DUE TODAY';
+                } else {
+                    icon = '📅'; color = 'var(--accent-teal)'; label = 'in ' + r.days_until + ' days';
+                }
+                return '<div style="display:flex;align-items:center;gap:var(--sp-3);padding:var(--sp-2) var(--sp-3);margin-bottom:var(--sp-1);background:var(--surface-0);border:1px solid var(--line-subtle);border-left:3px solid ' + color + ';border-radius:var(--r-sm)">' +
+                    '<span style="font-size:16px">' + icon + '</span>' +
+                    '<div style="flex:1">' +
+                        '<div style="font-size:12px;font-weight:600">' + escHtml(r.creditor) + (r.description ? ' <span style="color:var(--text-3);font-weight:400">· ' + escHtml(r.description) + '</span>' : '') + '</div>' +
+                        '<div style="font-family:var(--font-mono);font-size:10px;color:var(--text-3)">Due day ' + r.due_day + ' · ' + r.due_date + '</div>' +
+                    '</div>' +
+                    '<span style="font-family:var(--font-display);font-size:14px;font-weight:700;color:' + color + '">' + formatCurrency(r.amount, r.currency) + '</span>' +
+                    '<span class="m-badge" style="border-color:' + color + ';color:' + color + '">' + label + '</span>' +
+                '</div>';
+            }).join('');
+        }
 
         // --- Insights ---
         async function askInsight() {
@@ -1073,6 +1103,7 @@
         }
 
         // --- Init ---
+        loadReminders();
         loadOverview();
         loadDebts();
         loadInvestments();
