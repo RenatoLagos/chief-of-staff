@@ -32,7 +32,7 @@ EXPENSE_CATEGORIES = [
 ]
 
 INCOME_CATEGORIES = [
-    "salary", "freelance", "refund", "gift",
+    "salary", "freelance", "refund", "gift", "personal_loan",
     "investment_return", "rental", "transfer_in", "other",
 ]
 
@@ -69,7 +69,8 @@ Categories:
 - salary: regular employment salary / wage / payroll
 - freelance: self-employed invoice payments, consulting, contract work
 - refund: returns, reimbursements, chargebacks, over-payments returned
-- gift: money received from family, friends, personal gifts
+- gift: money received from family, friends, personal gifts (no obligation to return)
+- personal_loan: money lent to you by a person (you owe it back). NOT bank credit lines.
 - investment_return: dividends, interest earned, capital gains, crypto proceeds
 - rental: rental income from property or assets
 - transfer_in: internal transfer from another of the user's own accounts (NOT a real income — will be excluded from cashflow)
