@@ -351,6 +351,54 @@ class BankSyncService:
             await uow.commit()
             return {"kind": "income", "id": str(income_id), "category": category, "status": "approved"}
 
+    async def revert_transaction(self, tx_id: EntityId) -> dict:
+        """Undo an approval: delete the linked Expense/Income, return tx to pending."""
+        async with SQLAlchemyUnitOfWork(self._sf) as uow:
+            tx = (await uow._session.execute(
+                select(BankTransactionRow).where(BankTransactionRow.id == tx_id)
+            )).scalar_one_or_none()
+            if not tx or tx.status != "approved":
+                return {"error": "transaction not found or not approved"}
+
+            from chief_of_staff.infra.database.orm import NoteRow
+            from sqlalchemy import delete as sa_delete
+
+            # Delete the materialized financial record + soft-delete its note
+            if tx.expense_id:
+                exp = (await uow._session.execute(
+                    select(ExpenseRow).where(ExpenseRow.id == tx.expense_id)
+                )).scalar_one_or_none()
+                if exp:
+                    note_id = exp.note_id
+                    await uow._session.execute(
+                        sa_delete(ExpenseRow).where(ExpenseRow.id == tx.expense_id)
+                    )
+                    await uow._session.execute(
+                        update(NoteRow).where(NoteRow.id == note_id).values(status="deleted")
+                    )
+
+            if tx.income_id:
+                inc = (await uow._session.execute(
+                    select(IncomeRow).where(IncomeRow.id == tx.income_id)
+                )).scalar_one_or_none()
+                if inc:
+                    note_id = inc.note_id
+                    await uow._session.execute(
+                        sa_delete(IncomeRow).where(IncomeRow.id == tx.income_id)
+                    )
+                    await uow._session.execute(
+                        update(NoteRow).where(NoteRow.id == note_id).values(status="deleted")
+                    )
+
+            await uow._session.execute(
+                update(BankTransactionRow)
+                .where(BankTransactionRow.id == tx_id)
+                .values(status="pending_review", expense_id=None, income_id=None)
+            )
+            await uow.commit()
+        logger.info("reverted_transaction", tx_id=str(tx_id))
+        return {"status": "reverted"}
+
     async def reject_transaction(self, tx_id: EntityId) -> dict:
         async with SQLAlchemyUnitOfWork(self._sf) as uow:
             await uow._session.execute(

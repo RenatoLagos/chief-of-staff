@@ -97,6 +97,15 @@
         <div id="pendingTxs"><div class="m-empty">No pending transactions.</div></div>
     </div>
 
+    <!-- MOD::APPROVED -->
+    <div class="m-section">
+        <div class="m-section-header">
+            <span class="m-panel-id" style="color:var(--accent-green)">MOD::APPROVED</span>
+            <h2 class="m-section-title">Approved Transactions</h2>
+        </div>
+        <div id="approvedTxs"><div class="m-empty">No approved transactions yet.</div></div>
+    </div>
+
     <!-- Modal -->
     <div class="m-modal-overlay" id="modal">
         <div class="m-modal" id="modalContent"></div>
@@ -686,11 +695,60 @@
             loadPendingTxs();
         }
 
+        // --- Approved transactions ---
+        async function loadApprovedTxs() {
+            const res = await fetch('/api/banking/transactions?status=approved&limit=100');
+            const txs = await res.json();
+            const el = document.getElementById('approvedTxs');
+            if (!txs.length) {
+                el.innerHTML = '<div class="m-empty">No approved transactions yet.</div>';
+                return;
+            }
+            el.innerHTML = txs.map(t => {
+                const date = new Date(t.transaction_date).toLocaleDateString('en', {month:'short', day:'numeric'});
+                const isDebit = t.direction === 'debit';
+                const sign = isDebit ? '-' : '+';
+                const color = isDebit ? 'var(--accent-red)' : 'var(--accent-green)';
+                const kindBadge = isDebit
+                    ? '<span class="m-badge m-badge-red">EXPENSE</span>'
+                    : '<span class="m-badge m-badge-green">INCOME</span>';
+                const catBadge = '<span class="m-badge">' + ((t.category || 'other').replace(/_/g, ' ')).toUpperCase() + '</span>';
+                const accountLabel = escHtml(t.account_institution + ' · ' + t.account_name);
+                const badgeCls = accountBadgeClass(t.account_id);
+                const title = t.merchant || t.description || 'Transaction';
+                return '<div class="fin-card">' +
+                    '<div class="fin-top">' +
+                        '<span class="fin-name">' + escHtml(title) + '</span>' +
+                        '<span class="fin-amount" style="color:' + color + '">' + sign + formatCurrency(t.amount, t.currency) + '</span>' +
+                    '</div>' +
+                    '<div style="display:flex;gap:var(--sp-2);align-items:center;margin-top:var(--sp-1);flex-wrap:wrap">' +
+                        kindBadge + catBadge +
+                        '<span class="' + badgeCls + '">' + accountLabel + '</span>' +
+                        '<span class="fin-meta" style="margin-top:0">' + date + ' · ' + t.currency + '</span>' +
+                    '</div>' +
+                    '<div class="fin-actions">' +
+                        '<button class="m-btn m-btn-sm m-btn-danger" onclick="revertTx(\'' + t.id + '\')">Revert → Pending</button>' +
+                    '</div>' +
+                '</div>';
+            }).join('');
+        }
+
+        async function revertTx(id) {
+            if (!confirm('Revert this transaction? The linked expense/income will be deleted and the transaction returns to Pending Review.')) return;
+            const res = await fetch('/api/banking/transactions/' + id + '/revert', { method: 'PATCH' });
+            const data = await res.json();
+            if (data.error) { alert('Revert failed: ' + data.error); return; }
+            loadApprovedTxs();
+            loadPendingTxs();
+            loadOverview();
+        }
+
         // --- Init ---
         loadOverview();
         loadDebts();
         loadInvestments();
         loadBankAccounts();
+        loadApprovedTxs();
         // Categories must load before pending txs so the per-card select has options.
         loadCategories().then(() => loadPendingTxs());
     </script>

@@ -293,6 +293,13 @@ async def approve_tx(request: Request, tx_id: UUID) -> dict:
     return await bank_sync.approve_transaction(tx_id, category_override=category_override)
 
 
+@router.patch("/transactions/{tx_id}/revert")
+async def revert_tx(request: Request, tx_id: UUID) -> dict:
+    """Undo an approval: delete linked Expense/Income, return to pending_review."""
+    bank_sync = request.app.state.bank_sync
+    return await bank_sync.revert_transaction(tx_id)
+
+
 @router.patch("/transactions/{tx_id}/reject")
 async def reject_tx(request: Request, tx_id: UUID) -> dict:
     bank_sync = request.app.state.bank_sync
