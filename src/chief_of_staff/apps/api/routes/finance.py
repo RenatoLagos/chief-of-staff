@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import calendar
 from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, select, update
 
 from chief_of_staff.domain.models.base import new_id
 from chief_of_staff.infra.database.orm import DebtRow, ExpenseRow, IncomeRow, InvestmentRow
@@ -236,24 +237,38 @@ async def delete_investment(request: Request, inv_id: UUID) -> dict:
 # --- Financial Overview ---
 
 @router.get("/overview", response_model=FinancialOverview)
-async def financial_overview(request: Request) -> FinancialOverview:
+async def financial_overview(
+    request: Request,
+    year: int | None = None,
+    month: int | None = None,
+) -> FinancialOverview:
     uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
     async with uow:
+        # Build date range filter if month is specified
+        exp_filters = []
+        inc_filters = []
+        if year and month:
+            _, last_day = calendar.monthrange(year, month)
+            start = datetime(year, month, 1, tzinfo=UTC)
+            end = datetime(year, month, last_day, 23, 59, 59, tzinfo=UTC)
+            exp_filters.append(and_(ExpenseRow.created_at >= start, ExpenseRow.created_at <= end))
+            inc_filters.append(and_(IncomeRow.created_at >= start, IncomeRow.created_at <= end))
+
         # Expenses — grouped by category, transfer_out excluded from total
-        exp_cat_rows = (await uow._session.execute(
-            select(ExpenseRow.expense_category, func.sum(ExpenseRow.amount))
-            .group_by(ExpenseRow.expense_category)
-        )).all()
+        exp_stmt = select(ExpenseRow.expense_category, func.sum(ExpenseRow.amount)).group_by(ExpenseRow.expense_category)
+        if exp_filters:
+            exp_stmt = exp_stmt.where(*exp_filters)
+        exp_cat_rows = (await uow._session.execute(exp_stmt)).all()
         expenses_by_category = {r[0]: float(r[1]) for r in exp_cat_rows}
         total_expenses = sum(
             v for k, v in expenses_by_category.items() if k not in _TRANSFER_EXPENSE_CATS
         )
 
         # Incomes — grouped by category, transfer_in excluded from total
-        inc_cat_rows = (await uow._session.execute(
-            select(IncomeRow.income_category, func.sum(IncomeRow.amount))
-            .group_by(IncomeRow.income_category)
-        )).all()
+        inc_stmt = select(IncomeRow.income_category, func.sum(IncomeRow.amount)).group_by(IncomeRow.income_category)
+        if inc_filters:
+            inc_stmt = inc_stmt.where(*inc_filters)
+        inc_cat_rows = (await uow._session.execute(inc_stmt)).all()
         incomes_by_category = {r[0]: float(r[1]) for r in inc_cat_rows}
         total_incomes = sum(
             v for k, v in incomes_by_category.items() if k not in _TRANSFER_INCOME_CATS
