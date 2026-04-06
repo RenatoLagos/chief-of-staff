@@ -366,6 +366,19 @@ async def create_manual_entry(request: Request, payload: ManualEntryRequest) -> 
     return {"id": str(entry_id), "kind": note_type, "status": "created"}
 
 
+# --- Financial Insights ---
+
+class InsightQuestion(BaseModel):
+    question: str
+
+
+@router.post("/insights")
+async def ask_finance(request: Request, payload: InsightQuestion) -> dict:
+    """Ask a natural language question about your finances."""
+    insights = request.app.state.finance_insights
+    return await insights.ask(payload.question)
+
+
 # --- Financial Overview ---
 
 @router.get("/overview", response_model=FinancialOverview)

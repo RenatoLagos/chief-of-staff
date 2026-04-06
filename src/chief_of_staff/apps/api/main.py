@@ -90,6 +90,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             agent_model="gpt-4o",
         )
 
+        # Finance insights agent
+        from chief_of_staff.domain.services.finance_insights import FinanceInsightsService
+        app.state.finance_insights = FinanceInsightsService(
+            session_factory=app.state.session_factory,
+            llm=classifier_llm,
+        )
+
         # Banking sync service with Fintoc adapter
         from chief_of_staff.domain.services.bank_sync import BankSyncService
         from chief_of_staff.infra.banking.fintoc import FintocAdapter
