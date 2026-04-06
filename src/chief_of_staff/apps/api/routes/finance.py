@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from sqlalchemy import and_, func, select, update
 
 from chief_of_staff.domain.models.base import new_id
-from chief_of_staff.infra.database.orm import DebtRow, ExpenseRow, IncomeRow, InvestmentRow
+from chief_of_staff.infra.database.orm import DebtRow, ExpenseRow, IncomeRow, InvestmentRow, NoteRow
 from chief_of_staff.infra.database.repositories.unit_of_work import SQLAlchemyUnitOfWork
 
 router = APIRouter(prefix="/api/finance", tags=["finance"])
@@ -232,6 +232,67 @@ async def delete_investment(request: Request, inv_id: UUID) -> dict:
         )
         await uow.commit()
     return {"status": "deleted"}
+
+
+# --- Manual Entry (cash income/expense) ---
+
+class ManualEntryRequest(BaseModel):
+    direction: str  # "income" or "expense"
+    amount: float
+    currency: str = "CLP"
+    category: str = "other"
+    description: str
+    date: str | None = None  # ISO date, defaults to today
+
+
+@router.post("/manual-entry")
+async def create_manual_entry(request: Request, payload: ManualEntryRequest) -> dict:
+    """Create an income or expense manually (e.g. cash payments)."""
+    entry_date = datetime.now(UTC)
+    if payload.date:
+        try:
+            entry_date = datetime.fromisoformat(payload.date).replace(tzinfo=UTC)
+        except ValueError:
+            pass
+
+    note_id = new_id()
+    entry_id = new_id()
+
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    async with uow:
+        note_type = "income" if payload.direction == "income" else "expense"
+        uow._session.add(NoteRow(
+            id=note_id,
+            title=f"{payload.description} — {payload.amount} {payload.currency}",
+            body=f"Manual {note_type} entry",
+            note_type=note_type,
+            status="active",
+        ))
+        await uow._session.flush()
+
+        if payload.direction == "income":
+            uow._session.add(IncomeRow(
+                id=entry_id,
+                note_id=note_id,
+                amount=Decimal(str(payload.amount)),
+                currency=payload.currency,
+                income_category=payload.category,
+                description=payload.description,
+                source=payload.description,
+                received_at=entry_date,
+            ))
+        else:
+            uow._session.add(ExpenseRow(
+                id=entry_id,
+                note_id=note_id,
+                amount=Decimal(str(payload.amount)),
+                currency=payload.currency,
+                expense_category=payload.category,
+                description=payload.description,
+            ))
+        await uow.commit()
+
+    return {"id": str(entry_id), "kind": note_type, "status": "created"}
 
 
 # --- Financial Overview ---
