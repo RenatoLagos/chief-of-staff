@@ -555,6 +555,52 @@
             return '<select class="m-input" id="cat-sel-' + txId + '" style="font-size:10px;padding:4px 6px;max-width:180px;font-family:var(--font-mono);letter-spacing:0.04em">' + opts + '</select>';
         }
 
+        // ── Credit line pair detection ─────────────────────────────────
+        // Detects pairs where a credit line advance (+N) matches an expense (-N)
+        // from the same account within ±3 days. The credit is flagged for Ignore
+        // since it's bank financing, not real income.
+        const CREDIT_LINE_PATTERNS = [
+            /linea\s*de\s*cr[eé]dito/i,
+            /l[ií]nea\s*de\s*cr[eé]dito/i,
+            /credit\s*line/i,
+            /ldc/i,
+        ];
+
+        function isCreditLineTx(tx) {
+            if (tx.direction !== 'credit') return false;
+            const text = ((tx.merchant || '') + ' ' + (tx.description || '')).toLowerCase();
+            return CREDIT_LINE_PATTERNS.some(p => p.test(text));
+        }
+
+        function detectCreditLinePairs(txs) {
+            // Build a lookup of debits by (account_id, amount, currency)
+            const debits = txs.filter(t => t.direction === 'debit');
+            const debitMap = {};
+            debits.forEach(d => {
+                const key = d.account_id + '|' + d.amount + '|' + d.currency;
+                if (!debitMap[key]) debitMap[key] = [];
+                debitMap[key].push(d);
+            });
+
+            // For each credit line tx, find a matching debit within ±3 days
+            txs.forEach(t => {
+                t._creditLinePair = null;
+                if (!isCreditLineTx(t)) return;
+                const key = t.account_id + '|' + t.amount + '|' + t.currency;
+                const candidates = debitMap[key];
+                if (!candidates || !candidates.length) return;
+                const txDate = new Date(t.transaction_date).getTime();
+                const THREE_DAYS = 3 * 24 * 60 * 60 * 1000;
+                const match = candidates.find(d => Math.abs(new Date(d.transaction_date).getTime() - txDate) <= THREE_DAYS);
+                if (match) {
+                    t._creditLinePair = {
+                        pairedId: match.id,
+                        pairedName: match.merchant || match.description || 'expense',
+                    };
+                }
+            });
+        }
+
         async function loadPendingTxs() {
             const res = await fetch('/api/banking/transactions?status=pending_review&limit=50');
             const txs = await res.json();
@@ -565,18 +611,30 @@
             }
             // Cache raw_payloads for the details expander
             txs.forEach(t => { _txCache[t.id] = t.raw_payload; });
+
+            // Detect credit line ↔ expense pairs
+            detectCreditLinePairs(txs);
+
             el.innerHTML = txs.map(t => {
                 const date = new Date(t.transaction_date).toLocaleDateString('en', {month:'short', day:'numeric'});
                 const sign = t.direction === 'debit' ? '-' : '+';
                 const color = t.direction === 'debit' ? 'var(--accent-red)' : 'var(--accent-green)';
                 const accountLabel = escHtml(t.account_institution + ' · ' + t.account_name);
                 const badgeCls = accountBadgeClass(t.account_id);
-                // Title: merchant → description → 'Transaction'
                 const title = t.merchant || t.description || 'Transaction';
-                // Subtitle: show description when it's distinct from the title (extra context)
                 const subtitle = (t.description && t.description !== title) ? t.description : null;
+                const isCreditLine = !!t._creditLinePair;
                 const approveLabel = t.direction === 'debit' ? 'Approve → Expense' : 'Approve → Income';
-                return '<div class="fin-card">' +
+
+                // Credit line match banner
+                const matchBanner = isCreditLine
+                    ? '<div style="display:flex;align-items:center;gap:var(--sp-2);margin-top:var(--sp-2);padding:var(--sp-2) var(--sp-3);background:rgba(255,138,61,0.08);border:1px solid rgba(255,138,61,0.3);border-radius:var(--r-sm)">' +
+                        '<span class="m-badge m-badge-orange" style="white-space:nowrap">CREDIT LINE</span>' +
+                        '<span style="font-size:11px;color:var(--text-2)">Matched with <strong>' + escHtml(t._creditLinePair.pairedName) + '</strong> — not real income, suggest Ignore</span>' +
+                      '</div>'
+                    : '';
+
+                return '<div class="fin-card"' + (isCreditLine ? ' style="border-color:rgba(255,138,61,0.4)"' : '') + '>' +
                     '<div class="fin-top">' +
                         '<span class="fin-name">' + escHtml(title) + '</span>' +
                         '<span class="fin-amount" style="color:' + color + '">' + sign + formatCurrency(t.amount, t.currency) + '</span>' +
@@ -586,13 +644,22 @@
                         '<span class="' + badgeCls + '">' + accountLabel + '</span>' +
                         '<span class="fin-meta" style="margin-top:0">' + date + ' · ' + t.currency + '</span>' +
                     '</div>' +
-                    '<div style="display:flex;gap:var(--sp-2);align-items:center;margin-top:var(--sp-2);flex-wrap:wrap">' +
-                        '<span style="font-size:9px;color:var(--text-3);font-family:var(--font-mono);letter-spacing:0.08em;text-transform:uppercase">Category</span>' +
-                        renderCategorySelect(t.id, t.direction, t.category) +
-                    '</div>' +
+                    matchBanner +
+                    (isCreditLine ? '' :
+                        '<div style="display:flex;gap:var(--sp-2);align-items:center;margin-top:var(--sp-2);flex-wrap:wrap">' +
+                            '<span style="font-size:9px;color:var(--text-3);font-family:var(--font-mono);letter-spacing:0.08em;text-transform:uppercase">Category</span>' +
+                            renderCategorySelect(t.id, t.direction, t.category) +
+                        '</div>'
+                    ) +
                     '<div class="fin-actions">' +
-                        '<button class="m-btn m-btn-sm m-btn-primary" onclick="approveTx(\'' + t.id + '\')">' + approveLabel + '</button>' +
-                        '<button class="m-btn m-btn-sm" onclick="rejectTx(\'' + t.id + '\')">Ignore</button>' +
+                        (isCreditLine
+                            ? '<button class="m-btn m-btn-sm m-btn-primary" style="background:var(--accent-orange);border-color:var(--accent-orange)" onclick="rejectTx(\'' + t.id + '\')">Ignore (Credit Line)</button>'
+                            : '<button class="m-btn m-btn-sm m-btn-primary" onclick="approveTx(\'' + t.id + '\')">' + approveLabel + '</button>'
+                        ) +
+                        (isCreditLine
+                            ? '<button class="m-btn m-btn-sm" onclick="approveTx(\'' + t.id + '\')">Approve Anyway</button>'
+                            : '<button class="m-btn m-btn-sm" onclick="rejectTx(\'' + t.id + '\')">Ignore</button>'
+                        ) +
                         '<button class="m-btn m-btn-sm" id="tx-details-btn-' + t.id + '" onclick="toggleTxDetails(\'' + t.id + '\')">▸ Details</button>' +
                     '</div>' +
                     '<div id="tx-details-' + t.id + '" style="display:none;margin-top:var(--sp-2)"></div>' +
