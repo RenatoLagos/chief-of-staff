@@ -147,6 +147,64 @@ async def link_fintoc(request: Request, payload: LinkFintocRequest) -> dict:
     return {"linked": saved, "count": len(saved)}
 
 
+# ── N26 Email link: auto-create account backed by Gmail email parser ──────
+
+@router.post("/n26-email/link")
+async def link_n26_email(request: Request) -> dict:
+    """Create (or reactivate) the N26 Email account.
+
+    No user input needed — Gmail credentials come from .env.
+    The adapter reads noreply@n26.com emails automatically on sync.
+    """
+    gmail_client = getattr(request.app.state, "gmail_client", None)
+    if not gmail_client:
+        return {"error": "Gmail credentials not configured. Add GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, and GMAIL_REFRESH_TOKEN to .env"}
+
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    async with uow:
+        # Check if already exists (even if inactive — reactivate it)
+        existing = (await uow._session.execute(
+            select(BankAccountRow).where(
+                BankAccountRow.provider == "n26_email",
+                BankAccountRow.external_id == "n26-email-primary",
+            )
+        )).scalar_one_or_none()
+
+        if existing:
+            if existing.status == "inactive":
+                await uow._session.execute(
+                    update(BankAccountRow)
+                    .where(BankAccountRow.id == existing.id)
+                    .values(status="active")
+                )
+                await uow.commit()
+                return {"id": str(existing.id), "status": "reactivated"}
+            return {"id": str(existing.id), "status": "already_linked"}
+
+        acc_id = new_id()
+        uow._session.add(BankAccountRow(
+            id=acc_id,
+            provider="n26_email",
+            external_id="n26-email-primary",
+            institution="N26",
+            account_name="N26 (Email)",
+            account_type="checking",
+            currency="EUR",
+            current_balance=None,
+            credentials_ref="gmail-oauth",
+        ))
+        await uow.commit()
+
+    # Trigger initial sync
+    try:
+        result = await request.app.state.bank_sync.sync_account(acc_id)
+        logger.info("n26_email_initial_sync", account_id=str(acc_id), **result)
+        return {"id": str(acc_id), "status": "linked", "initial_sync": result}
+    except Exception:
+        logger.exception("n26_email_initial_sync_failed")
+        return {"id": str(acc_id), "status": "linked", "initial_sync": {"error": "sync failed, will retry on next auto-sync"}}
+
+
 # ── Manual accounts (CSV import flow) ─────────────────────────────────────
 
 @router.post("/accounts/manual")

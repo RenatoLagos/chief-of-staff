@@ -82,7 +82,8 @@
         <div id="bankAccounts"></div>
         <div style="display:flex;gap:var(--sp-2);margin-top:var(--sp-2);flex-wrap:wrap">
             <button class="m-btn m-btn-sm" onclick="showLinkFintoc()">+ Link Chile Bank (Fintoc)</button>
-            <button class="m-btn m-btn-sm" onclick="showAddManual()">+ Add Manual Account (N26 / CSV)</button>
+            <button class="m-btn m-btn-sm" onclick="linkN26Email()">+ Connect N26 (Email)</button>
+            <button class="m-btn m-btn-sm" onclick="showAddManual()">+ Add Manual Account (CSV)</button>
         </div>
     </div>
 
@@ -576,6 +577,31 @@
             });
             closeModal();
             loadBankAccounts();
+        }
+
+        async function linkN26Email() {
+            const btn = event.target;
+            btn.disabled = true;
+            btn.textContent = 'Connecting…';
+            try {
+                const res = await fetch('/api/banking/n26-email/link', { method: 'POST' });
+                const data = await res.json();
+                if (data.error) {
+                    alert('Error: ' + data.error);
+                    return;
+                }
+                const syncInfo = data.initial_sync
+                    ? ` — ${data.initial_sync.new || 0} new transactions found`
+                    : '';
+                alert(`N26 Email ${data.status}${syncInfo}`);
+                loadBankAccounts();
+                loadPendingTxs();
+            } catch (e) {
+                alert('Failed to connect N26: ' + e.message);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '+ Connect N26 (Email)';
+            }
         }
 
         function showAddManual() {

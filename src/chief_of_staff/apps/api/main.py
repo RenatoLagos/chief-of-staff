@@ -101,12 +101,32 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             finance_insights=app.state.finance_insights,
         )
 
-        # Banking sync service with Fintoc adapter
+        # Banking sync service with Fintoc + N26 email adapters
         from chief_of_staff.domain.services.bank_sync import BankSyncService
         from chief_of_staff.infra.banking.fintoc import FintocAdapter
-        providers = {
+        providers: dict = {
             "fintoc": FintocAdapter(api_key=settings.fintoc_api_key.get_secret_value()),
         }
+
+        # N26 email adapter — only register if Gmail credentials are configured
+        gmail_client_id = settings.gmail_client_id
+        gmail_secret = settings.gmail_client_secret.get_secret_value()
+        gmail_refresh = settings.gmail_refresh_token.get_secret_value()
+        if gmail_client_id and gmail_secret and gmail_refresh:
+            from chief_of_staff.infra.banking.gmail_client import GmailClient
+            from chief_of_staff.infra.banking.n26_email import N26EmailAdapter
+            gmail_client = GmailClient(
+                client_id=gmail_client_id,
+                client_secret=gmail_secret,
+                refresh_token=gmail_refresh,
+            )
+            providers["n26_email"] = N26EmailAdapter(gmail=gmail_client)
+            app.state.gmail_client = gmail_client
+            logger.info("n26_email_provider_enabled")
+        else:
+            app.state.gmail_client = None
+            logger.info("n26_email_provider_disabled", reason="missing Gmail credentials")
+
         app.state.bank_sync = BankSyncService(
             session_factory=app.state.session_factory,
             providers=providers,
@@ -147,6 +167,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         logger.info("app_started", api_port=settings.api_port, auto_sync="enabled_4h")
         yield
         sync_task.cancel()
+        if app.state.gmail_client:
+            await app.state.gmail_client.close()
         await engine.dispose()
         logger.info("app_stopped")
 

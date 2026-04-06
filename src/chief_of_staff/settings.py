@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     # Banking
     fintoc_api_key: SecretStr = SecretStr("changeme")
 
+    # Gmail API (N26 email parser)
+    gmail_client_id: str = ""
+    gmail_client_secret: SecretStr = SecretStr("")
+    gmail_refresh_token: SecretStr = SecretStr("")
+
     # Evaluator
     evaluator_model: str = "gpt-5.4"
 
