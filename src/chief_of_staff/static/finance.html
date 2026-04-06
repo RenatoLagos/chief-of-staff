@@ -571,40 +571,48 @@
         const CREDIT_LINE_PATTERNS = [
             /linea\s*de\s*cr[eé]dito/i,
             /l[ií]nea\s*de\s*cr[eé]dito/i,
+            /pago\s*linea\s*de\s*cred/i,
             /credit\s*line/i,
             /ldc/i,
         ];
 
         function isCreditLineTx(tx) {
-            if (tx.direction !== 'credit') return false;
+            // Matches both: credit line advances (credit) AND repayments (debit)
             const text = ((tx.merchant || '') + ' ' + (tx.description || '')).toLowerCase();
             return CREDIT_LINE_PATTERNS.some(p => p.test(text));
         }
 
         function detectCreditLinePairs(txs) {
-            // Build a lookup of debits by (account_id, amount, currency)
-            const debits = txs.filter(t => t.direction === 'debit');
-            const debitMap = {};
-            debits.forEach(d => {
-                const key = d.account_id + '|' + d.amount + '|' + d.currency;
-                if (!debitMap[key]) debitMap[key] = [];
-                debitMap[key].push(d);
+            // Build lookups by (account_id, amount, currency) for both directions
+            const byKey = {};
+            txs.forEach(t => {
+                const key = t.account_id + '|' + t.amount + '|' + t.currency;
+                if (!byKey[key]) byKey[key] = [];
+                byKey[key].push(t);
             });
 
-            // For each credit line tx, find a matching debit within ±3 days
             txs.forEach(t => {
                 t._creditLinePair = null;
                 if (!isCreditLineTx(t)) return;
+
+                // Credit line advance (credit) → look for the matching expense (debit)
+                // Credit line repayment (debit) → standalone, no pair needed — just flag it
                 const key = t.account_id + '|' + t.amount + '|' + t.currency;
-                const candidates = debitMap[key];
-                if (!candidates || !candidates.length) return;
-                const txDate = new Date(t.transaction_date).getTime();
-                const THREE_DAYS = 3 * 24 * 60 * 60 * 1000;
-                const match = candidates.find(d => Math.abs(new Date(d.transaction_date).getTime() - txDate) <= THREE_DAYS);
-                if (match) {
+
+                if (t.direction === 'credit') {
+                    const candidates = (byKey[key] || []).filter(c => c.direction === 'debit' && c.id !== t.id && !isCreditLineTx(c));
+                    const txDate = new Date(t.transaction_date).getTime();
+                    const THREE_DAYS = 3 * 24 * 60 * 60 * 1000;
+                    const match = candidates.find(d => Math.abs(new Date(d.transaction_date).getTime() - txDate) <= THREE_DAYS);
                     t._creditLinePair = {
-                        pairedId: match.id,
-                        pairedName: match.merchant || match.description || 'expense',
+                        pairedName: match ? (match.merchant || match.description || 'expense') : null,
+                        reason: match ? 'Advance matched with ' + (match.merchant || match.description || 'expense') : 'Credit line advance — not real income',
+                    };
+                } else {
+                    // Debit repayment — always flag, no pair search needed
+                    t._creditLinePair = {
+                        pairedName: null,
+                        reason: 'Credit line repayment — expense already tracked at purchase',
                     };
                 }
             });
@@ -639,7 +647,7 @@
                 const matchBanner = isCreditLine
                     ? '<div style="display:flex;align-items:center;gap:var(--sp-2);margin-top:var(--sp-2);padding:var(--sp-2) var(--sp-3);background:rgba(255,138,61,0.08);border:1px solid rgba(255,138,61,0.3);border-radius:var(--r-sm)">' +
                         '<span class="m-badge m-badge-orange" style="white-space:nowrap">CREDIT LINE</span>' +
-                        '<span style="font-size:11px;color:var(--text-2)">Matched with <strong>' + escHtml(t._creditLinePair.pairedName) + '</strong> — not real income, suggest Ignore</span>' +
+                        '<span style="font-size:11px;color:var(--text-2)">' + escHtml(t._creditLinePair.reason) + ' — suggest Ignore</span>' +
                       '</div>'
                     : '';
 
