@@ -178,8 +178,9 @@
                 <h2>Add Debt</h2>
                 <label>Creditor</label><input class="m-input" id="dCreditor" placeholder="Bank, person, etc.">
                 <label>Description</label><input class="m-input" id="dDesc" placeholder="Crédito de consumo, etc.">
-                <label>Total Amount</label><input class="m-input" id="dTotal" type="number" step="0.01">
-                <label>Remaining</label><input class="m-input" id="dRemaining" type="number" step="0.01">
+                <label>Total Amount</label><input class="m-input" id="dTotal" type="number" step="0.01" oninput="calcDebtRemaining()">
+                <label>Already Paid</label><input class="m-input" id="dPaid" type="number" step="0.01" value="0" oninput="calcDebtRemaining()">
+                <label>Remaining (auto-calculated)</label><input class="m-input" id="dRemaining" type="number" step="0.01" style="color:var(--text-3)">
                 <label>Currency</label>
                 <select class="m-input" id="dCurrency" style="font-size:12px">
                     <option value="CLP">CLP</option>
@@ -192,6 +193,12 @@
                 <div class="m-btn-row"><button class="m-btn" onclick="closeModal()">Cancel</button><button class="m-btn m-btn-primary" onclick="saveDebt()">Save</button></div>
             `;
             document.getElementById('modal').classList.add('active');
+        }
+
+        function calcDebtRemaining() {
+            const total = parseFloat(document.getElementById('dTotal').value) || 0;
+            const paid = parseFloat(document.getElementById('dPaid').value) || 0;
+            document.getElementById('dRemaining').value = Math.max(total - paid, 0);
         }
 
         async function saveDebt() {
