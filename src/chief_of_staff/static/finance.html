@@ -150,12 +150,21 @@
             const el = document.getElementById('debtList');
             if (!debts.length) { el.innerHTML = '<div class="m-empty">No debts tracked.</div>'; return; }
             el.innerHTML = debts.map(d => {
-                const paidPct = ((d.total_amount - d.remaining_amount) / d.total_amount * 100).toFixed(0);
+                const paid = d.total_amount - d.remaining_amount;
+                const paidPct = d.total_amount > 0 ? (paid / d.total_amount * 100).toFixed(1) : 0;
                 const color = d.remaining_amount > d.total_amount * 0.5 ? 'var(--accent-red)' : 'var(--accent-orange)';
+                const cur = d.currency || 'CLP';
                 return `<div class="fin-card">
-                    <div class="fin-top"><span class="fin-name">${escHtml(d.creditor)}</span><span class="fin-amount" style="color:var(--accent-red)">$${fmt(d.remaining_amount)}</span></div>
-                    <div class="fin-meta">Total: $${fmt(d.total_amount)} · ${d.monthly_payment ? '$'+fmt(d.monthly_payment)+'/mo' : 'No monthly'} ${d.interest_rate ? '· '+d.interest_rate+'% APR' : ''} ${d.due_day ? '· Due day '+d.due_day : ''}</div>
+                    <div class="fin-top"><span class="fin-name">${escHtml(d.creditor)}</span><span class="fin-amount" style="color:var(--accent-red)">${formatCurrency(d.remaining_amount, cur)}</span></div>
+                    ${d.description ? '<div style="font-size:11px;color:var(--text-2);margin-top:2px">' + escHtml(d.description) + '</div>' : ''}
+                    <div style="display:flex;gap:var(--sp-4);margin-top:var(--sp-2);font-family:var(--font-mono);font-size:11px">
+                        <div><div style="color:var(--text-3);font-size:9px;letter-spacing:0.08em">TOTAL</div><div style="color:var(--text-1)">${formatCurrency(d.total_amount, cur)}</div></div>
+                        <div><div style="color:var(--text-3);font-size:9px;letter-spacing:0.08em">PAID</div><div style="color:var(--accent-green)">${formatCurrency(paid, cur)}</div></div>
+                        <div><div style="color:var(--text-3);font-size:9px;letter-spacing:0.08em">REMAINING</div><div style="color:var(--accent-red)">${formatCurrency(d.remaining_amount, cur)}</div></div>
+                        <div><div style="color:var(--text-3);font-size:9px;letter-spacing:0.08em">PROGRESS</div><div style="color:var(--text-1)">${paidPct}%</div></div>
+                    </div>
                     <div class="m-progress" style="margin-top:var(--sp-2)"><div class="m-progress-fill" style="width:${paidPct}%;background:${color}"></div></div>
+                    <div class="fin-meta" style="margin-top:var(--sp-1)">${d.monthly_payment ? formatCurrency(d.monthly_payment, cur)+'/mo' : 'No monthly'} ${d.interest_rate ? '· '+d.interest_rate+'% APR' : ''} ${d.due_day ? '· Due day '+d.due_day : ''} · ${cur}</div>
                     <div class="fin-actions">
                         <button class="m-btn m-btn-sm" onclick="recordPayment('${d.id}')">Record Payment</button>
                         <button class="m-btn m-btn-sm m-btn-danger" onclick="deleteDebt('${d.id}')">Delete</button>
