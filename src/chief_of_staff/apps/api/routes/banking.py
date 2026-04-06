@@ -282,11 +282,14 @@ async def list_transactions(
 
 
 @router.patch("/transactions/{tx_id}/approve")
-async def approve_tx(
-    request: Request, tx_id: UUID, payload: ApproveTransactionRequest | None = None
-) -> dict:
+async def approve_tx(request: Request, tx_id: UUID) -> dict:
     bank_sync = request.app.state.bank_sync
-    category_override = payload.category if payload else None
+    category_override = None
+    try:
+        body = await request.json()
+        category_override = body.get("category") if isinstance(body, dict) else None
+    except Exception:
+        pass
     return await bank_sync.approve_transaction(tx_id, category_override=category_override)
 
 

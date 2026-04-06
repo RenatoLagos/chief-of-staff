@@ -603,11 +603,13 @@
         async function approveTx(id) {
             const sel = document.getElementById('cat-sel-' + id);
             const category = sel ? sel.value : null;
-            await fetch('/api/banking/transactions/' + id + '/approve', {
+            const res = await fetch('/api/banking/transactions/' + id + '/approve', {
                 method: 'PATCH',
                 headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({category}),
             });
+            const data = await res.json();
+            if (data.error) { alert('Approve failed: ' + data.error); return; }
             loadPendingTxs();
             loadOverview();
         }
