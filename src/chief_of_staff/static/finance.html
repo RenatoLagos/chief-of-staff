@@ -11,6 +11,11 @@
         /* ── Page-specific: Finance ── */
         body { padding-bottom: 40px; }
 
+        /* Override stat card for large CLP numbers */
+        .m-grid-auto { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+        .m-stat { overflow: hidden; }
+        .m-stat-value { font-size: clamp(14px, 2.5vw, 24px); word-break: break-word; }
+
         .fin-exp-bars { display: flex; flex-direction: column; gap: var(--sp-2); }
         .fin-exp-row { display: flex; align-items: center; gap: var(--sp-2); font-size: 12px; }
         .fin-exp-row .fin-cat { width: 80px; font-family: var(--font-mono); font-size: 10px; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.06em; }
