@@ -752,7 +752,7 @@
         }
 
         // --- Approved transactions ---
-        let _approvedVisible = 20;
+        let _approvedVisible = 10;
 
         function renderApprovedCard(t) {
             const date = new Date(t.transaction_date).toLocaleDateString('en', {month:'short', day:'numeric'});
@@ -787,7 +787,7 @@
         async function loadApprovedTxs() {
             const res = await fetch('/api/banking/transactions?status=approved&limit=200');
             _approvedAll = await res.json();
-            _approvedVisible = 20;
+            _approvedVisible = 10;
             renderApprovedTxs();
         }
 
@@ -812,7 +812,7 @@
         }
 
         function showMoreApproved() {
-            _approvedVisible += 20;
+            _approvedVisible += 10;
             renderApprovedTxs();
         }
 
