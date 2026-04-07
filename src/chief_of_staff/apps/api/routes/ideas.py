@@ -6,7 +6,9 @@ from uuid import UUID
 from fastapi import APIRouter, Request
 from pydantic import BaseModel
 from sqlalchemy import select
+from sqlalchemy.orm import aliased
 
+from chief_of_staff.domain.models.base import new_id
 from chief_of_staff.domain.services.idea_evaluator import IdeaEvaluatorService, persist_evaluation
 from chief_of_staff.infra.database.orm import IdeaEvaluationRow, NoteRow
 from chief_of_staff.infra.database.repositories.unit_of_work import SQLAlchemyUnitOfWork
@@ -14,6 +16,24 @@ from chief_of_staff.infra.llm.openai_chat import OpenAILLM
 from chief_of_staff.infra.search.tavily import TavilySearch
 
 router = APIRouter(prefix="/api/ideas", tags=["ideas"])
+
+
+class IdeaIn(BaseModel):
+    title: str
+    body: str = ""
+
+
+class IdeaOut(BaseModel):
+    id: UUID
+    title: str
+    body: str
+    status: str
+    created_at: datetime
+    verdict: str | None = None
+    difficulty_score: int | None = None
+    market_potential: str | None = None
+    competition_level: str | None = None
+    time_to_mvp: str | None = None
 
 
 class EvaluationOut(BaseModel):
@@ -34,6 +54,77 @@ class EvaluationOut(BaseModel):
     full_analysis: str | None
     model_used: str | None
     created_at: datetime
+
+
+@router.get("", response_model=list[IdeaOut])
+async def list_ideas(request: Request) -> list[IdeaOut]:
+    """List all idea notes with their latest evaluation verdict (if any)."""
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    async with uow:
+        notes = (await uow._session.execute(
+            select(NoteRow)
+            .where(NoteRow.note_type == "idea", NoteRow.status == "active")
+            .order_by(NoteRow.created_at.desc())
+            .limit(100)
+        )).scalars().all()
+
+        note_ids = [n.id for n in notes]
+        evals = {}
+        if note_ids:
+            eval_rows = (await uow._session.execute(
+                select(IdeaEvaluationRow)
+                .where(IdeaEvaluationRow.note_id.in_(note_ids))
+                .order_by(IdeaEvaluationRow.created_at.desc())
+            )).scalars().all()
+            for e in eval_rows:
+                if e.note_id not in evals:
+                    evals[e.note_id] = e
+
+    return [
+        IdeaOut(
+            id=n.id, title=n.title, body=n.body, status=n.status,
+            created_at=n.created_at,
+            verdict=evals[n.id].verdict if n.id in evals else None,
+            difficulty_score=evals[n.id].difficulty_score if n.id in evals else None,
+            market_potential=evals[n.id].market_potential if n.id in evals else None,
+            competition_level=evals[n.id].competition_level if n.id in evals else None,
+            time_to_mvp=evals[n.id].time_to_mvp if n.id in evals else None,
+        )
+        for n in notes
+    ]
+
+
+@router.post("", response_model=IdeaOut)
+async def create_idea(request: Request, payload: IdeaIn) -> IdeaOut:
+    """Create a new idea note."""
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    note_id = new_id()
+    async with uow:
+        uow._session.add(NoteRow(
+            id=note_id,
+            title=payload.title,
+            body=payload.body or payload.title,
+            note_type="idea",
+            status="active",
+        ))
+        await uow.commit()
+    return IdeaOut(
+        id=note_id, title=payload.title, body=payload.body,
+        status="active", created_at=datetime.utcnow(),
+    )
+
+
+@router.delete("/{note_id}")
+async def delete_idea(request: Request, note_id: UUID) -> dict:
+    """Soft-delete an idea note."""
+    from sqlalchemy import update
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    async with uow:
+        await uow._session.execute(
+            update(NoteRow).where(NoteRow.id == note_id).values(status="deleted")
+        )
+        await uow.commit()
+    return {"status": "deleted", "id": str(note_id)}
 
 
 @router.post("/{note_id}/evaluate")

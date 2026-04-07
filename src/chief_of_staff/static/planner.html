@@ -54,6 +54,31 @@
         <button class="m-btn" id="backlogBtn" onclick="showBacklog()" style="display:none">Backlog</button>
     </div>
 
+    <!-- MOD::TO-DO -->
+    <div class="m-section" style="padding: 0 var(--sp-4);">
+        <div class="m-section-header">
+            <span class="m-panel-id" style="color:var(--accent-orange)">MOD::TO-DO</span>
+            <h2 class="m-section-title">To-Do</h2>
+            <span id="todoCount" style="margin-left:auto;font-family:var(--font-mono);font-size:11px;color:var(--text-3)"></span>
+        </div>
+        <div style="display:flex;gap:var(--sp-2);margin-bottom:var(--sp-2);">
+            <input class="m-input" id="todoInput" placeholder="What needs to get done?" style="flex:1;">
+            <select class="m-input" id="todoDomain" style="width:130px;font-size:11px;">
+                <option value="personal">personal</option>
+                <option value="main_project">main_project</option>
+                <option value="secondary_project">secondary_project</option>
+                <option value="health">health</option>
+                <option value="learning">learning</option>
+            </select>
+            <button class="m-btn" onclick="addTodo()">Add</button>
+        </div>
+        <div id="todoList" style="display:flex;flex-direction:column;gap:var(--sp-1);"></div>
+        <div id="todoDoneToggle" style="display:none;margin-top:var(--sp-2);">
+            <button class="m-btn m-btn-sm" onclick="toggleDoneTodos()" style="font-size:10px;opacity:0.6">Show completed</button>
+        </div>
+        <div id="todoDoneList" style="display:none;flex-direction:column;gap:var(--sp-1);margin-top:var(--sp-1);"></div>
+    </div>
+
     <!-- Summary -->
     <div class="summary" id="summary" style="display:none; padding: var(--sp-2) var(--sp-4); font-family: var(--font-mono); font-size: 11px; color: var(--text-2); letter-spacing: 0.02em;"></div>
 
@@ -247,9 +272,117 @@
 
         function escHtml(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 
+        // --- To-Do ---
+        let showDone = false;
+
+        async function loadTodos() {
+            const [pendingRes, doneRes] = await Promise.all([
+                fetch('/api/tasks?status=pending'),
+                fetch('/api/tasks?status=completed'),
+            ]);
+            const pending = await pendingRes.json();
+            const done = await doneRes.json();
+
+            const countEl = document.getElementById('todoCount');
+            countEl.textContent = `${pending.length} pending` + (done.length ? ` · ${done.length} done` : '');
+
+            const listEl = document.getElementById('todoList');
+            if (pending.length === 0) {
+                listEl.innerHTML = '<div style="color:var(--text-3);font-family:var(--font-mono);font-size:11px;padding:var(--sp-1) 0">All clear. Nothing pending.</div>';
+            } else {
+                listEl.innerHTML = pending.map(t => todoItemHtml(t, false)).join('');
+            }
+
+            const toggleEl = document.getElementById('todoDoneToggle');
+            const doneListEl = document.getElementById('todoDoneList');
+            if (done.length > 0) {
+                toggleEl.style.display = '';
+                toggleEl.querySelector('button').textContent = showDone ? 'Hide completed' : `Show completed (${done.length})`;
+                doneListEl.style.display = showDone ? 'flex' : 'none';
+                if (showDone) {
+                    doneListEl.innerHTML = done.map(t => todoItemHtml(t, true)).join('');
+                }
+            } else {
+                toggleEl.style.display = 'none';
+                doneListEl.style.display = 'none';
+            }
+        }
+
+        function todoItemHtml(t, isDone) {
+            const domainColors = {
+                main_project: 'var(--accent-lime)', secondary_project: 'var(--accent-cyan)',
+                personal: 'var(--accent-orange)', health: 'var(--accent-green)', learning: 'var(--accent-teal)',
+            };
+            const borderColor = domainColors[t.domain] || 'var(--surface-3)';
+            const opacity = isDone ? '0.35' : '1';
+            const textDeco = isDone ? 'line-through' : 'none';
+            const checkBg = isDone ? 'var(--accent-green)' : 'transparent';
+            const checkColor = isDone ? 'var(--bg-0)' : 'transparent';
+            const checkBorder = isDone ? 'var(--accent-green)' : borderColor;
+            const priorityBadge = t.priority === 'urgent'
+                ? '<span style="color:var(--accent-red);font-family:var(--font-mono);font-size:9px;text-transform:uppercase;letter-spacing:0.06em">urgent</span>'
+                : t.priority === 'high'
+                ? '<span style="color:var(--accent-orange);font-family:var(--font-mono);font-size:9px;text-transform:uppercase;letter-spacing:0.06em">high</span>'
+                : '';
+            const dueBadge = t.due_at
+                ? `<span style="font-family:var(--font-mono);font-size:9px;color:var(--text-3)">${new Date(t.due_at).toLocaleDateString()}</span>`
+                : '';
+
+            return `<div style="background:var(--surface-0);border:1px solid var(--line-subtle);border-left:3px solid ${borderColor};border-radius:var(--r-md);padding:var(--sp-2) var(--sp-3);display:flex;align-items:center;gap:var(--sp-3);opacity:${opacity};">
+                <button onclick="${isDone ? `reopenTodo('${t.id}')` : `completeTodo('${t.id}')`}" style="width:20px;height:20px;border-radius:50%;border:2px solid ${checkBorder};background:${checkBg};cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center;color:${checkColor};font-size:10px;">${isDone ? '✓' : ''}</button>
+                <div style="flex:1;min-width:0;">
+                    <div style="font-family:var(--font-ui);font-size:13px;color:var(--text-0);text-decoration:${textDeco}">${escHtml(t.title)}</div>
+                    <div style="font-family:var(--font-mono);font-size:9px;color:var(--text-3);margin-top:2px;display:flex;gap:var(--sp-2);align-items:center;text-transform:uppercase;letter-spacing:0.04em;">
+                        <span style="color:${borderColor}">${t.domain}</span>
+                        ${priorityBadge}${dueBadge}
+                    </div>
+                </div>
+                <button onclick="deleteTodo('${t.id}')" style="background:none;border:none;color:var(--text-3);cursor:pointer;font-size:12px;padding:var(--sp-1);">✕</button>
+            </div>`;
+        }
+
+        async function addTodo() {
+            const input = document.getElementById('todoInput');
+            const title = input.value.trim();
+            if (!title) return;
+            const domain = document.getElementById('todoDomain').value;
+            await fetch('/api/tasks', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({title, domain}),
+            });
+            input.value = '';
+            await loadTodos();
+        }
+
+        document.getElementById('todoInput').addEventListener('keydown', e => {
+            if (e.key === 'Enter') addTodo();
+        });
+
+        async function completeTodo(id) {
+            await fetch(`/api/tasks/${id}/complete`, {method: 'PATCH'});
+            await loadTodos();
+        }
+
+        async function reopenTodo(id) {
+            await fetch(`/api/tasks/${id}/reopen`, {method: 'PATCH'});
+            await loadTodos();
+        }
+
+        async function deleteTodo(id) {
+            await fetch(`/api/tasks/${id}`, {method: 'DELETE'});
+            await loadTodos();
+        }
+
+        function toggleDoneTodos() {
+            showDone = !showDone;
+            loadTodos();
+        }
+
         // --- Init ---
         loadPlan();
         loadHabits();
+        loadTodos();
     </script>
 </body>
 </html>

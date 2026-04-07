@@ -11,18 +11,9 @@
     <link rel="stylesheet" href="/marathon-components.css">
     <style>
         body { padding-bottom: 40px; }
-        .fit-add-row { display: flex; gap: var(--sp-2); margin-top: var(--sp-3); }
-        .fit-add-row .m-select { width: 130px; flex-shrink: 0; }
-        .fit-add-row .m-input { flex: 1; min-width: 0; }
         .fit-workout { border-left: 2px solid var(--accent-green); }
         .fit-workout .fit-top { display: flex; justify-content: space-between; align-items: baseline; }
         .fit-metric { display: flex; justify-content: space-between; align-items: center; }
-        .fit-habit { display: flex; align-items: center; gap: var(--sp-3); }
-        .fit-habit .fit-info { flex: 1; min-width: 0; }
-        .fit-habit-title { font-size: 13px; font-weight: 500; }
-        .fit-habit-meta { font-family: var(--font-mono); font-size: 10px; color: var(--text-3); margin-top: 1px; }
-        .fit-streak { font-family: var(--font-display); font-size: 14px; font-weight: 700; }
-        .fit-streak.zero { color: var(--text-3); }
     </style>
 </head>
 <body>
@@ -41,29 +32,10 @@
 
     <div class="m-section">
         <div class="m-section-header">
-            <span class="m-panel-id">MOD::HABITS</span>
-            <span class="m-section-title">Habits — Today</span>
-        </div>
-        <div id="habitList"></div>
-    </div>
-
-    <div class="m-section">
-        <div class="m-section-header">
             <span class="m-panel-id">MOD::HEALTH</span>
             <span class="m-section-title">Health Metrics</span>
         </div>
         <div id="metricList"></div>
-        <div class="fit-add-row">
-            <select id="hmType" class="m-select">
-                <option value="weight">Weight</option>
-                <option value="sleep_hours">Sleep</option>
-                <option value="energy_level">Energy (1-10)</option>
-                <option value="resting_hr">Resting HR</option>
-                <option value="body_fat">Body Fat %</option>
-            </select>
-            <input id="hmValue" class="m-input" type="number" step="0.1" placeholder="Value">
-            <button class="m-btn m-btn-primary" onclick="addHealthMetric()">Log</button>
-        </div>
     </div>
 
     <div class="m-section">
@@ -87,25 +59,6 @@
                 <div class="m-stat"><div class="m-stat-value m-teal">${d.workouts_this_month}</div><div class="m-stat-label">Workouts / Month</div></div>
                 <div class="m-stat"><div class="m-stat-value m-cyan">${d.total_duration_week}</div><div class="m-stat-label">Minutes / Week</div></div>
             `;
-
-            // Habits
-            const hEl = document.getElementById('habitList');
-            if (!d.habits.length) {
-                hEl.innerHTML = '<div class="m-empty">No habits tracked. Add them in the <a href="/planner.html" style="color:var(--accent-teal)">Planner</a>.</div>';
-            } else {
-                const today = new Date().toDateString();
-                hEl.innerHTML = d.habits.map(h => {
-                    const doneToday = h.last_completed && new Date(h.last_completed).toDateString() === today;
-                    return `<div class="m-panel fit-habit" style="margin-bottom:var(--sp-2)">
-                        <button class="m-check ${doneToday ? 'done' : ''}" onclick="${doneToday ? '' : `completeHabit('${h.habit_id}')`}">${doneToday ? '✓' : ''}</button>
-                        <div class="fit-info">
-                            <div class="fit-habit-title">${escHtml(h.title)}</div>
-                            <div class="fit-habit-meta">${h.total_completions} total completions</div>
-                        </div>
-                        <span class="m-badge ${h.current_streak > 0 ? 'm-badge-green' : ''} fit-streak ${h.current_streak === 0 ? 'zero' : ''}">${h.current_streak}d streak</span>
-                    </div>`;
-                }).join('');
-            }
 
             // Health metrics
             const mEl = document.getElementById('metricList');
@@ -140,23 +93,6 @@
                     </div>`;
                 }).join('');
             }
-        }
-
-        async function completeHabit(habitId) {
-            await fetch(`/api/fitness/habits/${habitId}/complete`, { method: 'POST' });
-            loadAll();
-        }
-
-        async function addHealthMetric() {
-            const type = document.getElementById('hmType').value;
-            const value = parseFloat(document.getElementById('hmValue').value);
-            if (!value && value !== 0) return;
-            await fetch('/api/fitness/health', {
-                method: 'POST', headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({ metric_type: type, value }),
-            });
-            document.getElementById('hmValue').value = '';
-            loadAll();
         }
 
         loadAll();

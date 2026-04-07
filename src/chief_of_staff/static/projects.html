@@ -101,6 +101,20 @@
         /* ── Archived cards ── */
         .archived-card { opacity: 0.5; border-left: 2px solid var(--text-3); }
         .archived-card:hover { opacity: 0.7; }
+
+        /* ── Idea cards ── */
+        .idea-card { border-left: 2px solid var(--accent-cyan); margin-bottom: var(--sp-2); }
+        .idea-card .idea-top { display: flex; align-items: center; gap: var(--sp-2); }
+        .idea-card .idea-title { font-size: 13px; font-weight: 500; flex: 1; }
+        .idea-card .idea-meta {
+            font-family: var(--font-mono); font-size: 10px; color: var(--text-3);
+            text-transform: uppercase; letter-spacing: 0.04em; margin-top: var(--sp-1);
+            display: flex; gap: var(--sp-3); flex-wrap: wrap;
+        }
+        .verdict-go { color: var(--accent-green); }
+        .verdict-park { color: var(--accent-orange); }
+        .verdict-kill { color: var(--accent-red); }
+        .verdict-pivot { color: var(--accent-cyan); }
     </style>
 </head>
 <body>
@@ -122,6 +136,22 @@
         <div class="m-section" id="archivedSection" style="display:none">
             <div class="m-section-header"><h2 class="m-section-title">Archived</h2></div>
             <div id="archivedList"></div>
+        </div>
+    </div>
+
+    <!-- MOD::IDEAS -->
+    <div id="ideasView">
+        <div class="m-section">
+            <div class="m-section-header">
+                <span class="m-panel-id" style="color:var(--accent-cyan)">MOD::IDEAS</span>
+                <h2 class="m-section-title">Ideas</h2>
+                <span id="ideaCount" style="margin-left:auto;font-family:var(--font-mono);font-size:11px;color:var(--text-3)"></span>
+            </div>
+            <div style="display:flex;gap:var(--sp-2);margin-bottom:var(--sp-3);">
+                <input class="m-input" id="ideaTitle" placeholder="New idea title…" style="flex:1;">
+                <button class="m-btn" onclick="addIdea()">Add</button>
+            </div>
+            <div id="ideaList"></div>
         </div>
     </div>
 
@@ -214,6 +244,7 @@
 
         function showList() {
             document.getElementById('listView').style.display = '';
+            document.getElementById('ideasView').style.display = '';
             document.getElementById('detailView').style.display = 'none';
             document.getElementById('backBtn').style.display = 'none';
             document.getElementById('pageTitle').textContent = 'Projects';
@@ -227,6 +258,7 @@
             const data = await res.json();
 
             document.getElementById('listView').style.display = 'none';
+            document.getElementById('ideasView').style.display = 'none';
             document.getElementById('detailView').style.display = '';
             document.getElementById('backBtn').style.display = '';
             document.getElementById('pageTitle').textContent = data.project.project_name;
@@ -375,8 +407,122 @@
             document.getElementById('modal').classList.add('active');
         }
 
+        // --- Ideas ---
+        async function loadIdeas() {
+            const res = await fetch('/api/ideas');
+            const ideas = await res.json();
+            const countEl = document.getElementById('ideaCount');
+            countEl.textContent = ideas.length + ' ideas';
+
+            const el = document.getElementById('ideaList');
+            if (!ideas.length) {
+                el.innerHTML = '<div style="color:var(--text-3);font-family:var(--font-mono);font-size:11px">No ideas yet. Drop one above.</div>';
+                return;
+            }
+            el.innerHTML = ideas.map(i => {
+                const date = new Date(i.created_at).toLocaleDateString('en', {month:'short', day:'numeric'});
+                const verdictClass = i.verdict ? `verdict-${i.verdict}` : '';
+                const verdictLabel = i.verdict
+                    ? `<span class="${verdictClass}">${i.verdict.toUpperCase()}</span>`
+                    : '<span style="color:var(--text-3)">not evaluated</span>';
+                const meta = [
+                    i.difficulty_score ? `difficulty: ${i.difficulty_score}/10` : '',
+                    i.market_potential || '',
+                    i.competition_level ? `competition: ${i.competition_level}` : '',
+                    i.time_to_mvp || '',
+                ].filter(Boolean).join(' · ');
+
+                return `<div class="m-panel idea-card">
+                    <div class="idea-top">
+                        <span class="idea-title">${escHtml(i.title)}</span>
+                        ${verdictLabel}
+                        ${!i.verdict ? `<button class="m-btn m-btn-sm" onclick="evaluateIdea('${i.id}', this)" style="flex-shrink:0">Evaluate</button>` : `<button class="m-btn m-btn-sm" onclick="viewEvaluation('${i.id}', '${escHtml(i.title)}')" style="flex-shrink:0">Details</button>`}
+                        <button class="inline-action danger" onclick="deleteIdea('${i.id}')" style="flex-shrink:0">✕</button>
+                    </div>
+                    ${i.body && i.body !== i.title ? `<div style="font-size:11px;color:var(--text-2);margin-top:var(--sp-1)">${escHtml(i.body).substring(0, 200)}</div>` : ''}
+                    <div class="idea-meta">
+                        <span>${date}</span>
+                        ${meta ? `<span>${meta}</span>` : ''}
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        async function addIdea() {
+            const input = document.getElementById('ideaTitle');
+            const title = input.value.trim();
+            if (!title) return;
+            await fetch('/api/ideas', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({title}),
+            });
+            input.value = '';
+            await loadIdeas();
+        }
+
+        document.getElementById('ideaTitle').addEventListener('keydown', e => {
+            if (e.key === 'Enter') addIdea();
+        });
+
+        async function evaluateIdea(noteId, btn) {
+            btn.disabled = true;
+            btn.textContent = 'Evaluating…';
+            try {
+                const res = await fetch(`/api/ideas/${noteId}/evaluate`, {method: 'POST'});
+                const data = await res.json();
+                if (data.error) {
+                    alert('Error: ' + data.error);
+                } else {
+                    await loadIdeas();
+                }
+            } catch (e) {
+                alert('Evaluation failed: ' + e.message);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Evaluate';
+            }
+        }
+
+        async function viewEvaluation(noteId, title) {
+            const res = await fetch(`/api/ideas/${noteId}/evaluation`);
+            const ev = await res.json();
+            if (!ev || !ev.id) {
+                alert('No evaluation found');
+                return;
+            }
+            const verdictClass = `verdict-${ev.verdict}`;
+            const strengthsHtml = (ev.strengths || []).map(s => `<li style="color:var(--accent-green)">${escHtml(typeof s === 'string' ? s : JSON.stringify(s))}</li>`).join('');
+            const risksHtml = (ev.risks || []).map(r => `<li style="color:var(--accent-red)">${escHtml(typeof r === 'string' ? r : JSON.stringify(r))}</li>`).join('');
+
+            document.getElementById('modalContent').innerHTML = `
+                <h2>${escHtml(title)}</h2>
+                <div style="display:flex;gap:var(--sp-4);flex-wrap:wrap;margin:var(--sp-3) 0;font-family:var(--font-mono);font-size:11px;text-transform:uppercase;letter-spacing:0.04em;">
+                    <span>Verdict: <strong class="${verdictClass}">${ev.verdict}</strong></span>
+                    ${ev.difficulty_score ? `<span>Difficulty: ${ev.difficulty_score}/10</span>` : ''}
+                    ${ev.market_potential ? `<span>Market: ${ev.market_potential}</span>` : ''}
+                    ${ev.competition_level ? `<span>Competition: ${ev.competition_level}</span>` : ''}
+                    ${ev.time_to_mvp ? `<span>MVP: ${ev.time_to_mvp}</span>` : ''}
+                </div>
+                ${ev.target_audience ? `<div style="font-size:12px;color:var(--text-2);margin-bottom:var(--sp-2)"><strong>Target:</strong> ${escHtml(ev.target_audience)}</div>` : ''}
+                ${ev.estimated_revenue ? `<div style="font-size:12px;color:var(--text-2);margin-bottom:var(--sp-2)"><strong>Revenue est.:</strong> ${escHtml(ev.estimated_revenue)}</div>` : ''}
+                ${strengthsHtml ? `<div style="margin-bottom:var(--sp-2)"><strong style="font-size:11px;color:var(--accent-green)">STRENGTHS</strong><ul style="margin:var(--sp-1) 0;padding-left:var(--sp-4);font-size:12px">${strengthsHtml}</ul></div>` : ''}
+                ${risksHtml ? `<div style="margin-bottom:var(--sp-2)"><strong style="font-size:11px;color:var(--accent-red)">RISKS</strong><ul style="margin:var(--sp-1) 0;padding-left:var(--sp-4);font-size:12px">${risksHtml}</ul></div>` : ''}
+                ${ev.full_analysis ? `<details style="margin-top:var(--sp-3)"><summary style="cursor:pointer;font-family:var(--font-mono);font-size:10px;color:var(--text-3);text-transform:uppercase;letter-spacing:0.06em">Full Analysis</summary><div style="font-size:12px;color:var(--text-2);margin-top:var(--sp-2);white-space:pre-wrap;line-height:1.5">${escHtml(ev.full_analysis)}</div></details>` : ''}
+                <div class="m-btn-row" style="margin-top:var(--sp-3)"><button class="m-btn" onclick="closeModal()">Close</button></div>
+            `;
+            document.getElementById('modal').classList.add('active');
+        }
+
+        async function deleteIdea(noteId) {
+            if (!confirm('Delete this idea?')) return;
+            await fetch(`/api/ideas/${noteId}`, {method: 'DELETE'});
+            await loadIdeas();
+        }
+
         // --- Init ---
         loadProjects();
+        loadIdeas();
     </script>
 </body>
 </html>
