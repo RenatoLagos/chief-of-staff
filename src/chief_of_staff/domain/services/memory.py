@@ -40,13 +40,20 @@ class MemoryService:
         """Create a note from user input, generate embedding, store both."""
         note_type = _CATEGORY_TO_NOTE_TYPE.get(intent.category, NoteType.UNCATEGORIZED)
 
-        # Use first line as title, full text as body
-        lines = text.strip().split("\n")
-        title = lines[0][:500]
+        # Prefer classifier-extracted title/description when available
+        extracted = intent.extracted or {}
+        title = (extracted.get("title") or "").strip()
+        body = (extracted.get("description") or "").strip()
+
+        if not title:
+            lines = text.strip().split("\n")
+            title = lines[0][:500]
+        if not body:
+            body = text
 
         note = Note(
             title=title,
-            body=text,
+            body=body,
             note_type=note_type,
             source_message_id=source_message_id,
         )

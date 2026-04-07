@@ -102,19 +102,18 @@
         .archived-card { opacity: 0.5; border-left: 2px solid var(--text-3); }
         .archived-card:hover { opacity: 0.7; }
 
-        /* ── Idea cards ── */
-        .idea-card { border-left: 2px solid var(--accent-cyan); margin-bottom: var(--sp-2); }
-        .idea-card .idea-top { display: flex; align-items: center; gap: var(--sp-2); }
-        .idea-card .idea-title { font-size: 13px; font-weight: 500; flex: 1; }
-        .idea-card .idea-meta {
-            font-family: var(--font-mono); font-size: 10px; color: var(--text-3);
-            text-transform: uppercase; letter-spacing: 0.04em; margin-top: var(--sp-1);
-            display: flex; gap: var(--sp-3); flex-wrap: wrap;
+        /* ── Idea cards — same density as project-card ── */
+        .idea-list { padding: var(--sp-2) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-2); }
+        .idea-card .top { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-1); }
+        .idea-card .name {
+            font-family: var(--font-ui); font-size: 13px; font-weight: 400;
+            flex: 1; color: var(--text-1);
         }
-        .verdict-go { color: var(--accent-green); }
-        .verdict-park { color: var(--accent-orange); }
-        .verdict-kill { color: var(--accent-red); }
-        .verdict-pivot { color: var(--accent-cyan); }
+        .idea-card .stats {
+            display: flex; gap: var(--sp-4); align-items: center;
+            font-family: var(--font-mono); font-size: 10px; color: var(--text-3);
+            text-transform: uppercase; letter-spacing: 0.06em;
+        }
     </style>
 </head>
 <body>
@@ -141,17 +140,11 @@
 
     <!-- MOD::IDEAS -->
     <div id="ideasView">
-        <div class="m-section">
-            <div class="m-section-header">
-                <span class="m-panel-id" style="color:var(--accent-cyan)">MOD::IDEAS</span>
-                <h2 class="m-section-title">Ideas</h2>
-                <span id="ideaCount" style="margin-left:auto;font-family:var(--font-mono);font-size:11px;color:var(--text-3)"></span>
-            </div>
-            <div style="display:flex;gap:var(--sp-2);margin-bottom:var(--sp-3);">
-                <input class="m-input" id="ideaTitle" placeholder="New idea title…" style="flex:1;">
-                <button class="m-btn" onclick="addIdea()">Add</button>
-            </div>
-            <div id="ideaList"></div>
+        <div class="m-meta-strip" style="padding-left:var(--sp-4);padding-right:var(--sp-4)">MOD::IDEAS</div>
+        <div class="idea-list" id="ideaList"></div>
+        <div style="padding:0 var(--sp-4) var(--sp-4);display:flex;gap:var(--sp-2);">
+            <input class="m-input" id="ideaTitle" placeholder="Quick idea…" style="flex:1;">
+            <button class="m-btn" onclick="addIdea()">Add</button>
         </div>
     </div>
 
@@ -408,41 +401,36 @@
         }
 
         // --- Ideas ---
+        const verdictBadge = {go:'m-badge-green', park:'m-badge-orange', kill:'m-badge-red', pivot:'m-badge-cyan'};
+
         async function loadIdeas() {
             const res = await fetch('/api/ideas');
             const ideas = await res.json();
-            const countEl = document.getElementById('ideaCount');
-            countEl.textContent = ideas.length + ' ideas';
 
             const el = document.getElementById('ideaList');
             if (!ideas.length) {
-                el.innerHTML = '<div style="color:var(--text-3);font-family:var(--font-mono);font-size:11px">No ideas yet. Drop one above.</div>';
+                el.innerHTML = '<div class="m-empty">No ideas yet. Drop one below.</div>';
                 return;
             }
             el.innerHTML = ideas.map(i => {
                 const date = new Date(i.created_at).toLocaleDateString('en', {month:'short', day:'numeric'});
-                const verdictClass = i.verdict ? `verdict-${i.verdict}` : '';
-                const verdictLabel = i.verdict
-                    ? `<span class="${verdictClass}">${i.verdict.toUpperCase()}</span>`
-                    : '<span style="color:var(--text-3)">not evaluated</span>';
-                const meta = [
-                    i.difficulty_score ? `difficulty: ${i.difficulty_score}/10` : '',
-                    i.market_potential || '',
-                    i.competition_level ? `competition: ${i.competition_level}` : '',
-                    i.time_to_mvp || '',
-                ].filter(Boolean).join(' · ');
+                const badge = i.verdict
+                    ? `<span class="m-badge ${verdictBadge[i.verdict] || ''}">${i.verdict}</span>`
+                    : '<span class="m-badge">pending</span>';
 
-                return `<div class="m-panel idea-card">
-                    <div class="idea-top">
-                        <span class="idea-title">${escHtml(i.title)}</span>
-                        ${verdictLabel}
-                        ${!i.verdict ? `<button class="m-btn m-btn-sm" onclick="evaluateIdea('${i.id}', this)" style="flex-shrink:0">Evaluate</button>` : `<button class="m-btn m-btn-sm" onclick="viewEvaluation('${i.id}', '${escHtml(i.title)}')" style="flex-shrink:0">Details</button>`}
-                        <button class="inline-action danger" onclick="deleteIdea('${i.id}')" style="flex-shrink:0">✕</button>
+                return `<div class="m-panel m-panel-accent-cyan idea-card">
+                    <div class="top">
+                        <span class="name">${escHtml(i.title)}</span>
+                        ${badge}
                     </div>
-                    ${i.body && i.body !== i.title ? `<div style="font-size:11px;color:var(--text-2);margin-top:var(--sp-1)">${escHtml(i.body).substring(0, 200)}</div>` : ''}
-                    <div class="idea-meta">
+                    <div class="stats">
                         <span>${date}</span>
-                        ${meta ? `<span>${meta}</span>` : ''}
+                        ${i.difficulty_score ? `<span>Diff <span class="stat-num" style="font-family:var(--font-display);font-weight:600;color:var(--text-1)">${i.difficulty_score}/10</span></span>` : ''}
+                        ${i.market_potential ? `<span>Market <span style="color:var(--text-1)">${i.market_potential}</span></span>` : ''}
+                        ${!i.verdict
+                            ? `<button class="inline-action" onclick="event.stopPropagation();evaluateIdea('${i.id}', this)" style="margin-left:auto">Evaluate</button>`
+                            : `<button class="inline-action" onclick="event.stopPropagation();viewEvaluation('${i.id}', '${escHtml(i.title)}')" style="margin-left:auto">Details</button>`}
+                        <button class="inline-action danger" onclick="event.stopPropagation();deleteIdea('${i.id}')">Delete</button>
                     </div>
                 </div>`;
             }).join('');
