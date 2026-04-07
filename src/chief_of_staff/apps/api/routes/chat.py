@@ -45,6 +45,7 @@ async def chat_ws(websocket: WebSocket) -> None:
     classifier: ClassifierService = app.state.classifier
     orchestrator: OrchestratorService = app.state.orchestrator
     embeddings: OpenAIEmbeddings = app.state.embeddings
+    unified_chat = app.state.unified_chat
     history = ConversationHistory(max_turns=20)
     conv_id = None
     is_first_message = True
@@ -205,123 +206,65 @@ async def chat_ws(websocket: WebSocket) -> None:
                     )
                     continue
 
-            # --- Classify + Act + Respond ---
+            # --- Unified Classify + Respond (single LLM call) ---
             if user_text and event:
                 await _send_status(websocket, "Thinking...")
 
-                intent = await classifier.classify(user_text)
-                memory_context = None
+                # Single call: classify intent AND generate response
+                result = await unified_chat.classify_and_respond(
+                    user_text, memory_context=None, history=history,
+                )
+                intent = result.intent
+                response_text = result.response_text
+                agent_meta: dict | None = None
+
+                # --- Act on intent ---
 
                 if intent.action == Action.STORE and intent.category == Category.IDEA:
-                    # Ideas go through a confirmation flow — don't save yet
+                    # Ideas: show draft for confirmation, don't save
                     extracted = intent.extracted or {}
                     draft_title = (extracted.get("title") or "").strip() or user_text[:80]
                     draft_desc = (extracted.get("description") or "").strip() or user_text
-
-                    # If we're iterating on a pending idea, update from new extraction
                     if pending_idea:
                         draft_title = draft_title or pending_idea["title"]
                         draft_desc = draft_desc or pending_idea["description"]
 
                     pending_idea = {
-                        "title": draft_title,
-                        "description": draft_desc,
-                        "user_text": user_text,
-                        "event_id": event.id,
-                        "event_id_hex": event_id_hex,
-                        "intent": intent,
+                        "title": draft_title, "description": draft_desc,
+                        "user_text": user_text, "event_id": event.id,
+                        "event_id_hex": event_id_hex, "intent": intent,
                     }
-
                     await websocket.send_text(json.dumps({
-                        "type": "idea_draft",
-                        "title": draft_title,
-                        "description": draft_desc,
+                        "type": "idea_draft", "title": draft_title, "description": draft_desc,
                     }))
-
-                    # Mark event processed
                     uow3 = SQLAlchemyUnitOfWork(session_factory)
                     async with uow3:
                         await uow3.events.update_status(event.id, EventStatus.PROCESSED)
                         await uow3.commit()
 
-                    # Respond naturally but skip save
-                    history.add_user(user_text)
-                    result = await orchestrator.respond(user_text, intent, None, history)
-                    history.add_assistant(result.text)
-                    if conv_id is None:
-                        from chief_of_staff.domain.models.base import new_id as gen_id
-                        from chief_of_staff.infra.database.orm import ConversationRow
-                        conv_id = gen_id()
-                        uow_conv = SQLAlchemyUnitOfWork(session_factory)
-                        async with uow_conv:
-                            uow_conv._session.add(ConversationRow(id=conv_id))
-                            await uow_conv.commit()
-                        await websocket.send_text(json.dumps({
-                            "type": "conversation_created", "conversation_id": str(conv_id)
-                        }))
-                    await save_message(session_factory, conv_id, "user", user_text)
-                    await save_message(session_factory, conv_id, "assistant", result.text)
-                    if is_first_message:
-                        is_first_message = False
-                        title = await auto_title(session_factory, conv_id, classifier._llm, user_text)
-                        await websocket.send_text(json.dumps({
-                            "type": "conversation_titled", "conversation_id": str(conv_id), "title": title
-                        }))
-                    await _send_reply(websocket, tts, result.text, event_id_hex, voice_mode=voice_mode)
-                    continue
-
                 elif intent.action == Action.STORE:
-                    # Non-idea stores: save immediately as before
+                    # Non-idea stores: save immediately
                     memory_uow = SQLAlchemyUnitOfWork(session_factory)
                     mem_svc = MemoryService(uow=memory_uow, embeddings=embeddings)
-                    note = await mem_svc.store(
-                        text=user_text,
-                        intent=intent,
-                        source_message_id=event.id,
-                    )
+                    note = await mem_svc.store(text=user_text, intent=intent, source_message_id=event.id)
 
-                    # Process specialist data (tasks, expenses, workouts, projects)
                     specialist_uow = SQLAlchemyUnitOfWork(session_factory)
                     specialist = SpecialistService(uow=specialist_uow)
-                    specialist_meta = await specialist.process(note, intent)
+                    await specialist.process(note, intent)
 
-                    # Extract entities for knowledge graph
                     try:
                         extractor = EntityExtractor(llm=classifier._llm, session_factory=session_factory)
                         await extractor.process_note(note.id, user_text)
                     except Exception:
                         logger.exception("entity_extraction_failed")
 
-                    # Mark event as processed
                     uow3 = SQLAlchemyUnitOfWork(session_factory)
                     async with uow3:
                         await uow3.events.update_status(event.id, EventStatus.PROCESSED)
                         await uow3.commit()
 
                 elif intent.action == Action.QUERY:
-                    # Search memory for relevant context
-                    memory_uow = SQLAlchemyUnitOfWork(session_factory)
-                    mem_svc = MemoryService(uow=memory_uow, embeddings=embeddings)
-                    memory_context = await mem_svc.search(user_text, limit=5)
-
-                # Auto-create conversation if needed
-                if conv_id is None:
-                    from chief_of_staff.domain.models.base import new_id as gen_id
-                    from chief_of_staff.infra.database.orm import ConversationRow
-                    conv_id = gen_id()
-                    uow_conv = SQLAlchemyUnitOfWork(session_factory)
-                    async with uow_conv:
-                        uow_conv._session.add(ConversationRow(id=conv_id))
-                        await uow_conv.commit()
-                    await websocket.send_text(json.dumps({
-                        "type": "conversation_created", "conversation_id": str(conv_id)
-                    }))
-
-                # Get response — use multi-agent for QUERY, simple orchestrator otherwise
-                history.add_user(user_text)
-                response_text = ""
-                agent_meta: dict | None = None
-                if intent.action == Action.QUERY:
+                    # Queries: use multi-agent (gpt-4o) — overrides unified response
                     try:
                         multi_agent = app.state.multi_agent
                         agent_result = await multi_agent.run(user_text, history=None)
@@ -334,19 +277,27 @@ async def chat_ws(websocket: WebSocket) -> None:
                         logger.info("multi_agent_response", **agent_meta)
                     except Exception:
                         logger.exception("multi_agent_failed")
-                        result = await orchestrator.respond(user_text, intent, memory_context, history)
-                        response_text = result.text
-                else:
-                    result = await orchestrator.respond(user_text, intent, memory_context, history)
-                    response_text = result.text
+                        # Fallback: use the unified response (already generated)
 
+                # --- Conversation management ---
+                history.add_user(user_text)
                 history.add_assistant(response_text)
 
-                # Persist to DB
+                if conv_id is None:
+                    from chief_of_staff.domain.models.base import new_id as gen_id
+                    from chief_of_staff.infra.database.orm import ConversationRow
+                    conv_id = gen_id()
+                    uow_conv = SQLAlchemyUnitOfWork(session_factory)
+                    async with uow_conv:
+                        uow_conv._session.add(ConversationRow(id=conv_id))
+                        await uow_conv.commit()
+                    await websocket.send_text(json.dumps({
+                        "type": "conversation_created", "conversation_id": str(conv_id)
+                    }))
+
                 await save_message(session_factory, conv_id, "user", user_text)
                 await save_message(session_factory, conv_id, "assistant", response_text)
 
-                # Auto-title after first message
                 if is_first_message:
                     is_first_message = False
                     title = await auto_title(session_factory, conv_id, classifier._llm, user_text)
@@ -377,14 +328,7 @@ async def _send_reply(
     agent_meta: dict | None = None,
     voice_mode: bool = True,
 ) -> None:
-    audio_b64 = None
-    if voice_mode:
-        try:
-            audio_bytes = await tts.synthesize(text)
-            audio_b64 = base64.b64encode(audio_bytes).decode()
-        except Exception:
-            logger.exception("tts_failed")
-
+    # Send text reply immediately — user sees the message right away
     await websocket.send_text(
         json.dumps(
             {
@@ -392,11 +336,25 @@ async def _send_reply(
                 "agent_meta": agent_meta,
                 "event_id": event_id,
                 "message": text,
-                "audio": audio_b64,
+                "audio": None,
                 "timestamp": datetime.now(UTC).isoformat(),
             }
         )
     )
+
+    # Stream TTS audio in chunks — user hears first word ~300ms sooner
+    if voice_mode:
+        try:
+            chunks: list[bytes] = []
+            async for chunk in tts.synthesize_streaming(text):
+                chunks.append(chunk)
+                await websocket.send_text(json.dumps({
+                    "type": "audio_chunk",
+                    "data": base64.b64encode(chunk).decode(),
+                }))
+            await websocket.send_text(json.dumps({"type": "audio_end"}))
+        except Exception:
+            logger.exception("tts_streaming_failed")
 
 
 @router.post("/api/audio")

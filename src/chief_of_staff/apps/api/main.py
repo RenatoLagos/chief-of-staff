@@ -52,11 +52,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.engine = engine
         app.state.session_factory = build_session_factory(engine)
         app.state.audio_store = LocalAudioStore(settings.audio_storage_path)
-        app.state.transcriber = WhisperTranscriber(
-            model_size=settings.whisper_model,
-            device=settings.whisper_device,
-            compute_type=settings.whisper_compute_type,
-        )
+
+        # STT: Groq Whisper (fast, ~25ms) if key available, else local Whisper (slow, ~1s)
+        groq_key = settings.groq_api_key.get_secret_value()
+        if groq_key:
+            from chief_of_staff.infra.audio.groq_whisper import GroqWhisperTranscriber
+            app.state.transcriber = GroqWhisperTranscriber(api_key=groq_key)
+            logger.info("stt_provider", provider="groq_whisper")
+        else:
+            app.state.transcriber = WhisperTranscriber(
+                model_size=settings.whisper_model,
+                device=settings.whisper_device,
+                compute_type=settings.whisper_compute_type,
+            )
+            logger.info("stt_provider", provider="local_whisper")
         app.state.tts = OpenAITextToSpeech(
             api_key=settings.openai_api_key.get_secret_value(),
             model=settings.tts_model,
@@ -78,6 +87,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         app.state.classifier = ClassifierService(classifier_llm)
         app.state.orchestrator = OrchestratorService(orchestrator_llm)
+
+        # Unified classify+respond — single LLM call for chat flow
+        from chief_of_staff.domain.services.unified_chat import UnifiedChatService
+        app.state.unified_chat = UnifiedChatService(llm=orchestrator_llm)
         app.state.embeddings = OpenAIEmbeddings(api_key=openai_key)
         app.state.settings = settings
 

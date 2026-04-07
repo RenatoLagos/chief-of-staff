@@ -423,6 +423,19 @@
                     return;
                 }
 
+                // TTS streaming: collect chunks and play when done
+                if (data.type === 'audio_chunk') {
+                    audioChunkBuffer.push(data.data);
+                    return;
+                }
+                if (data.type === 'audio_end') {
+                    if (audioChunkBuffer.length > 0) {
+                        playAudioChunks(audioChunkBuffer);
+                        audioChunkBuffer = [];
+                    }
+                    return;
+                }
+
                 // Remove status indicator
                 removeStatus();
 
@@ -433,7 +446,7 @@
 
                 addMessage(data.message, 'bot', data.timestamp);
 
-                // Auto-play audio response
+                // Legacy: play audio if included in reply (REST fallback)
                 if (data.audio) {
                     playAudio(data.audio);
                 }
@@ -800,6 +813,25 @@
 
         // --- Audio playback ---
         let currentAudio = null;
+        let audioChunkBuffer = [];
+
+        function playAudioChunks(chunks) {
+            try {
+                if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+                const allBytes = chunks.map(b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0)));
+                const total = allBytes.reduce((sum, a) => sum + a.length, 0);
+                const merged = new Uint8Array(total);
+                let offset = 0;
+                for (const arr of allBytes) { merged.set(arr, offset); offset += arr.length; }
+                const blob = new Blob([merged], { type: 'audio/mp3' });
+                const url = URL.createObjectURL(blob);
+                currentAudio = new Audio(url);
+                currentAudio.play().catch(() => {});
+                currentAudio.onended = () => { URL.revokeObjectURL(url); currentAudio = null; };
+            } catch (err) {
+                console.error('Chunk audio playback failed:', err);
+            }
+        }
 
         function playAudio(b64) {
             try {

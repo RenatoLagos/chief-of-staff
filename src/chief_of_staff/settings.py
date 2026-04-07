@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     # Search
     tavily_api_key: SecretStr = SecretStr("changeme")
 
+    # Fast inference (Groq)
+    groq_api_key: SecretStr = SecretStr("")
+
     # Banking
     fintoc_api_key: SecretStr = SecretStr("changeme")
 

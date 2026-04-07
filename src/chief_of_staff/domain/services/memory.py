@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 import structlog
 
 from chief_of_staff.domain.models.base import EntityId
@@ -60,20 +62,10 @@ class MemoryService:
 
         async with self._uow:
             await self._uow.notes.save(note)
-
-            # Generate and store embedding
-            try:
-                embedding = await self._embeddings.embed(text)
-                await self._uow.memory.store_embedding(
-                    object_type="note",
-                    object_id=note.id,
-                    embedding=embedding,
-                    model="text-embedding-3-small",
-                )
-            except Exception:
-                logger.exception("embedding_failed", note_id=str(note.id))
-
             await self._uow.commit()
+
+        # Generate embedding in background — don't block the response
+        asyncio.create_task(self._embed_note(note.id, text))
 
         logger.info(
             "note_stored",
@@ -82,6 +74,24 @@ class MemoryService:
             title=title[:80],
         )
         return note
+
+    async def _embed_note(self, note_id: EntityId, text: str) -> None:
+        """Background task: generate and store embedding for a note."""
+        try:
+            embedding = await self._embeddings.embed(text)
+            # Need a fresh UoW since the original is closed
+            from chief_of_staff.infra.database.repositories.unit_of_work import SQLAlchemyUnitOfWork
+            uow = SQLAlchemyUnitOfWork(self._uow._session_factory)
+            async with uow:
+                await uow.memory.store_embedding(
+                    object_type="note",
+                    object_id=note_id,
+                    embedding=embedding,
+                    model="text-embedding-3-small",
+                )
+                await uow.commit()
+        except Exception:
+            logger.exception("background_embedding_failed", note_id=str(note_id))
 
     async def search(self, query: str, limit: int = 5) -> list[MemoryMatch]:
         """Semantic search across stored notes."""

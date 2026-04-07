@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import AsyncIterator
+
 import structlog
 from openai import AsyncOpenAI
 
@@ -39,3 +41,14 @@ class OpenAITextToSpeech:
         )
 
         return audio_bytes
+
+    async def synthesize_streaming(self, text: str, chunk_size: int = 4096) -> AsyncIterator[bytes]:
+        """Stream TTS audio in chunks — user hears first word faster."""
+        async with self._client.audio.speech.with_streaming_response.create(
+            model=self._model,
+            voice=self._voice,
+            input=text,
+            response_format="mp3",
+        ) as response:
+            async for chunk in response.iter_bytes(chunk_size):
+                yield chunk
