@@ -187,9 +187,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         sync_task = asyncio.create_task(auto_sync_loop())
 
-        # Daily scheduled tasks (runs once per day at 23:00 UTC — nighttime)
+        # Daily scheduled tasks (runs once per day at 21:00 UTC)
         from chief_of_staff.domain.services.daily_tasks import DailyScheduler
-        daily = DailyScheduler(run_hour=23)
+        from chief_of_staff.domain.services.notifications import notification_manager
+        daily = DailyScheduler(run_hour=21)
 
         # Task: Nightly bank sync
         async def nightly_bank_sync():
@@ -205,7 +206,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 except Exception:
                     logger.exception("nightly_sync_failed", account_id=str(acc.id))
 
+        # Task: Notify unapproved expenses
+        async def notify_pending_expenses():
+            from chief_of_staff.infra.database.orm import BankTransactionRow
+            from sqlalchemy import func as sa_func
+            uow = SQLAlchemyUnitOfWork(app.state.session_factory)
+            async with uow:
+                count = (await uow._session.execute(
+                    sa_select(sa_func.count()).select_from(BankTransactionRow).where(
+                        BankTransactionRow.status == "pending_review"
+                    )
+                )).scalar() or 0
+            if count > 0:
+                await notification_manager.broadcast({
+                    "type": "notification",
+                    "level": "reminder",
+                    "title": f"{count} unapproved transaction{'s' if count != 1 else ''}",
+                    "message": "Review and approve your pending expenses in Finance.",
+                })
+                logger.info("pending_expenses_notification", count=count)
+
         daily.register("bank_sync", nightly_bank_sync)
+        daily.register("pending_expenses", notify_pending_expenses)
         app.state.daily_scheduler = daily
         daily_task = asyncio.create_task(daily.run_loop())
 
