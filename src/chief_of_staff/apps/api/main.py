@@ -12,7 +12,6 @@ from chief_of_staff.apps.api.routes.banking import router as banking_router
 from chief_of_staff.apps.api.routes.chat import router as chat_router
 from chief_of_staff.apps.api.routes.health import router as health_router
 from chief_of_staff.apps.api.routes.conversations import router as conversations_router
-from chief_of_staff.apps.api.routes.entities import router as entities_router
 from chief_of_staff.apps.api.routes.expenses import router as expenses_router
 from chief_of_staff.apps.api.routes.finance import router as finance_router
 from chief_of_staff.apps.api.routes.fitness import router as fitness_router
@@ -249,7 +248,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(chat_router)
     app.include_router(banking_router)
     app.include_router(conversations_router)
-    app.include_router(entities_router)
     app.include_router(notes_router)
     app.include_router(tasks_router)
     app.include_router(expenses_router)

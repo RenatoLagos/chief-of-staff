@@ -14,7 +14,6 @@ from chief_of_staff.domain.services.classifier import ClassifierService
 from chief_of_staff.domain.services.ingest import IngestService
 from chief_of_staff.domain.services.memory import MemoryService
 from chief_of_staff.domain.services.orchestrator import ConversationHistory, OrchestratorService
-from chief_of_staff.domain.services.entity_extractor import EntityExtractor
 from chief_of_staff.domain.services.specialist import SpecialistService
 from chief_of_staff.apps.api.routes.conversations import auto_title, save_message, load_history_from_db
 from chief_of_staff.domain.services.notifications import notification_manager
@@ -82,12 +81,6 @@ async def chat_ws(websocket: WebSocket) -> None:
                 specialist_uow = SQLAlchemyUnitOfWork(session_factory)
                 specialist = SpecialistService(uow=specialist_uow)
                 await specialist.process(note, final_intent)
-                try:
-                    extractor = EntityExtractor(llm=classifier._llm, session_factory=session_factory)
-                    await extractor.process_note(note.id, draft["user_text"])
-                except Exception:
-                    logger.exception("entity_extraction_failed")
-
                 await websocket.send_text(json.dumps({
                     "type": "idea_confirmed",
                     "title": draft["title"],
@@ -251,12 +244,6 @@ async def chat_ws(websocket: WebSocket) -> None:
                     specialist_uow = SQLAlchemyUnitOfWork(session_factory)
                     specialist = SpecialistService(uow=specialist_uow)
                     await specialist.process(note, intent)
-
-                    try:
-                        extractor = EntityExtractor(llm=classifier._llm, session_factory=session_factory)
-                        await extractor.process_note(note.id, user_text)
-                    except Exception:
-                        logger.exception("entity_extraction_failed")
 
                     uow3 = SQLAlchemyUnitOfWork(session_factory)
                     async with uow3:
@@ -433,12 +420,6 @@ async def upload_audio(request: Request, file: UploadFile, conversation_id: str 
         specialist = SpecialistService(uow=specialist_uow)
         await specialist.process(note, intent)
 
-        try:
-            extractor = EntityExtractor(llm=classifier._llm, session_factory=session_factory)
-            await extractor.process_note(note.id, user_text)
-        except Exception:
-            logger.exception("entity_extraction_failed")
-
         uow3 = SQLAlchemyUnitOfWork(session_factory)
         async with uow3:
             await uow3.events.update_status(event.id, EventStatus.PROCESSED)
@@ -590,13 +571,6 @@ async def upload_image(request: Request, file: UploadFile, conversation_id: str 
     await specialist.process(note, intent)
 
     # Extract entities for knowledge graph
-    try:
-        classifier_ = request.app.state.classifier
-        extractor = EntityExtractor(llm=classifier_._llm, session_factory=session_factory)
-        await extractor.process_note(note.id, f"{note_title}\n{note_body}")
-    except Exception:
-        logger.exception("entity_extraction_failed")
-
     # Mark event processed
     uow_done = SQLAlchemyUnitOfWork(session_factory)
     async with uow_done:

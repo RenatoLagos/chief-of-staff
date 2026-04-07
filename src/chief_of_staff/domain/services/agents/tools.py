@@ -8,7 +8,6 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from chief_of_staff.infra.database.orm import (
     DebtRow,
-    EntityRow,
     ExpenseRow,
     HabitRow,
     HabitCompletionRow,
@@ -248,14 +247,6 @@ def build_tools(session_factory: async_sessionmaker, finance_insights=None) -> d
             for r in rows
         ]
 
-    async def get_top_entities(entity_type: str | None = None, limit: int = 10) -> list[dict]:
-        async with SQLAlchemyUnitOfWork(session_factory) as uow:
-            stmt = select(EntityRow).order_by(desc(EntityRow.mention_count)).limit(limit)
-            if entity_type:
-                stmt = stmt.where(EntityRow.entity_type == entity_type)
-            rows = (await uow._session.execute(stmt)).scalars().all()
-        return [{"name": r.name, "type": r.entity_type, "mentions": r.mention_count} for r in rows]
-
     # ═══ FINANCE INSIGHTS TOOL (SQL + LLM) ═══
 
     async def ask_finance_insights(question: str, deep: bool = False) -> dict:
@@ -385,19 +376,6 @@ def build_tools(session_factory: async_sessionmaker, finance_insights=None) -> d
                 "required": ["note_type"],
             },
             handler=get_recent_notes_by_type,
-        ),
-        "get_top_entities": Tool(
-            name="get_top_entities",
-            description="Get top entities from the knowledge graph sorted by mention count (person, project, company, topic, place, product)",
-            parameters={
-                "type": "object",
-                "properties": {
-                    "entity_type": {"type": "string"},
-                    "limit": {"type": "integer", "default": 10},
-                },
-                "required": [],
-            },
-            handler=get_top_entities,
         ),
         "ask_finance_insights": Tool(
             name="ask_finance_insights",
