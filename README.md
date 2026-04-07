@@ -164,6 +164,43 @@ src/chief_of_staff/
 | Bank sync (per transaction) | gpt-4o-mini (categorizer) | $0.001 |
 | Voice message (transcribe + respond) | Whisper (free) + TTS | $0.02 |
 
+### Voice Pipeline (current)
+
+```
+User speaks into microphone
+  │
+  │  ① RECORD (user controls start/stop)
+  │
+  ▼
+┌─────────────────────────────────────┐
+│  Whisper base (local, CPU, int8)    │  ~1.0s for 5s audio
+│  faster-whisper · no API cost       │  
+└──────────────┬──────────────────────┘
+               │ transcript text
+               ▼
+┌─────────────────────────────────────┐
+│  Classifier (gpt-4o-mini)           │  ~0.3s  ·  $0.001
+│  intent + extracted fields          │
+└──────────────┬──────────────────────┘
+               │ intent
+               ▼
+┌─────────────────────────────────────┐
+│  Orchestrator (gpt-4o)              │  ~1.0s  ·  $0.010
+│  context: intent + history + memory │
+└──────────────┬──────────────────────┘
+               │ response text
+               ▼
+┌─────────────────────────────────────┐
+│  TTS-1 (OpenAI, alloy voice)       │  ~0.8s  ·  $0.010
+│  full audio generated then sent     │
+└──────────────┬──────────────────────┘
+               │ audio bytes
+               ▼
+         Speaker plays
+
+  Total latency: ~3-5s  ·  Total cost: ~$0.02/exchange
+```
+
 ### Service → Model Map
 
 ```
