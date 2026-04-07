@@ -193,8 +193,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         # Task: Morning brief — auto-generate today's plan if not already generated
         async def morning_plan():
+            from datetime import UTC, datetime as dt
             from chief_of_staff.domain.services.planner import PlannerService, persist_plan
-            today = datetime.now(UTC).date()
+            today = dt.now(UTC).date()
             uow_check = SQLAlchemyUnitOfWork(app.state.session_factory)
             async with uow_check:
                 from chief_of_staff.infra.database.orm import DailyPlanRow
@@ -209,15 +210,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             uow_data = SQLAlchemyUnitOfWork(app.state.session_factory)
             async with uow_data:
                 overdue = (await uow_data._session.execute(
-                    sa_select(TaskRow).where(TaskRow.status == "pending", TaskRow.due_at < datetime.now(UTC))
+                    sa_select(TaskRow).where(TaskRow.status == "pending", TaskRow.due_at < dt.now(UTC))
                 )).scalars().all()
                 pending = (await uow_data._session.execute(
-                    sa_select(TaskRow).where(TaskRow.status == "pending", (TaskRow.due_at >= datetime.now(UTC)) | (TaskRow.due_at.is_(None))).limit(20)
+                    sa_select(TaskRow).where(TaskRow.status == "pending", (TaskRow.due_at >= dt.now(UTC)) | (TaskRow.due_at.is_(None))).limit(20)
                 )).scalars().all()
                 habits = (await uow_data._session.execute(
                     sa_select(HabitRow).where(HabitRow.status == "active")
                 )).scalars().all()
-            weekday = datetime.now(UTC).weekday()
+            weekday = dt.now(UTC).weekday()
             habits_today = [h for h in habits if h.frequency == "daily" or (h.frequency == "weekly" and isinstance(h.days_of_week, list) and weekday in h.days_of_week)]
             # Calendar events
             cal_events = []
