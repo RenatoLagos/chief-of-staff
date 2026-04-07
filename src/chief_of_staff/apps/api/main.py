@@ -80,7 +80,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             fallback=AnthropicClassifier(api_key=anthropic_key),
         )
         orchestrator_llm = FallbackLLM(
-            primary=OpenAILLM(api_key=openai_key, model="gpt-4o-mini"),
+            primary=OpenAILLM(api_key=openai_key, model="gpt-4o"),
             fallback=AnthropicLLM(api_key=anthropic_key),
         )
 
