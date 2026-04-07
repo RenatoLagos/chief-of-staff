@@ -418,11 +418,14 @@
                     ? `<span class="m-badge ${verdictBadge[i.verdict] || ''}">${i.verdict}</span>`
                     : '<span class="m-badge">pending</span>';
 
+                const hasBody = i.body && i.body !== i.title && i.body.trim().length > 0;
+
                 return `<div class="m-panel m-panel-accent-cyan idea-card">
                     <div class="top">
                         <span class="name">${escHtml(i.title)}</span>
                         ${badge}
                     </div>
+                    ${hasBody ? `<div style="font-size:12px;color:var(--text-2);line-height:1.4;margin-bottom:var(--sp-1)">${escHtml(i.body).substring(0, 200)}</div>` : ''}
                     <div class="stats">
                         <span>${date}</span>
                         ${i.difficulty_score ? `<span>Diff <span class="stat-num" style="font-family:var(--font-display);font-weight:600;color:var(--text-1)">${i.difficulty_score}/10</span></span>` : ''}

@@ -48,6 +48,7 @@ async def chat_ws(websocket: WebSocket) -> None:
     history = ConversationHistory(max_turns=20)
     conv_id = None
     is_first_message = True
+    pending_idea: dict | None = None  # {title, description, user_text, event_id, intent}
 
     logger.info("ws_connected", client=websocket.client)
 
@@ -56,6 +57,50 @@ async def chat_ws(websocket: WebSocket) -> None:
             raw = await websocket.receive_text()
             data = json.loads(raw)
             msg_type = data.get("type", "text")
+
+            # --- Idea confirmation flow ---
+            if msg_type == "confirm_idea" and pending_idea:
+                draft = pending_idea
+                pending_idea = None
+                # Save the confirmed idea
+                memory_uow = SQLAlchemyUnitOfWork(session_factory)
+                mem_svc = MemoryService(uow=memory_uow, embeddings=embeddings)
+                confirmed_intent = draft["intent"]
+                # Override extracted with confirmed title/description
+                from dataclasses import replace
+                final_intent = replace(confirmed_intent, extracted={
+                    "title": draft["title"],
+                    "description": draft["description"],
+                })
+                note = await mem_svc.store(
+                    text=draft["user_text"],
+                    intent=final_intent,
+                    source_message_id=draft.get("event_id"),
+                )
+                # Process specialist + entities
+                specialist_uow = SQLAlchemyUnitOfWork(session_factory)
+                specialist = SpecialistService(uow=specialist_uow)
+                await specialist.process(note, final_intent)
+                try:
+                    extractor = EntityExtractor(llm=classifier._llm, session_factory=session_factory)
+                    await extractor.process_note(note.id, draft["user_text"])
+                except Exception:
+                    logger.exception("entity_extraction_failed")
+
+                await websocket.send_text(json.dumps({
+                    "type": "idea_confirmed",
+                    "title": draft["title"],
+                    "description": draft["description"],
+                }))
+                voice_mode = data.get("voice_mode", True)
+                await _send_reply(websocket, tts, f"Saved: {draft['title']}", draft.get("event_id_hex", ""), voice_mode=voice_mode)
+                logger.info("idea_confirmed", title=draft["title"])
+                continue
+
+            if msg_type == "reject_idea":
+                pending_idea = None
+                await websocket.send_text(json.dumps({"type": "idea_discarded"}))
+                continue
 
             # Handle conversation management messages
             if msg_type == "load_conversation":
@@ -85,6 +130,8 @@ async def chat_ws(websocket: WebSocket) -> None:
             user_text: str | None = None
             event_id_hex: str = ""
             event = None
+
+            voice_mode = data.get("voice_mode", True)
 
             if msg_type == "text":
                 user_text = data.get("text", "").strip()
@@ -165,8 +212,66 @@ async def chat_ws(websocket: WebSocket) -> None:
                 intent = await classifier.classify(user_text)
                 memory_context = None
 
-                if intent.action == Action.STORE:
-                    # Save as note + embedding
+                if intent.action == Action.STORE and intent.category == Category.IDEA:
+                    # Ideas go through a confirmation flow — don't save yet
+                    extracted = intent.extracted or {}
+                    draft_title = (extracted.get("title") or "").strip() or user_text[:80]
+                    draft_desc = (extracted.get("description") or "").strip() or user_text
+
+                    # If we're iterating on a pending idea, update from new extraction
+                    if pending_idea:
+                        draft_title = draft_title or pending_idea["title"]
+                        draft_desc = draft_desc or pending_idea["description"]
+
+                    pending_idea = {
+                        "title": draft_title,
+                        "description": draft_desc,
+                        "user_text": user_text,
+                        "event_id": event.id,
+                        "event_id_hex": event_id_hex,
+                        "intent": intent,
+                    }
+
+                    await websocket.send_text(json.dumps({
+                        "type": "idea_draft",
+                        "title": draft_title,
+                        "description": draft_desc,
+                    }))
+
+                    # Mark event processed
+                    uow3 = SQLAlchemyUnitOfWork(session_factory)
+                    async with uow3:
+                        await uow3.events.update_status(event.id, EventStatus.PROCESSED)
+                        await uow3.commit()
+
+                    # Respond naturally but skip save
+                    history.add_user(user_text)
+                    result = await orchestrator.respond(user_text, intent, None, history)
+                    history.add_assistant(result.text)
+                    if conv_id is None:
+                        from chief_of_staff.domain.models.base import new_id as gen_id
+                        from chief_of_staff.infra.database.orm import ConversationRow
+                        conv_id = gen_id()
+                        uow_conv = SQLAlchemyUnitOfWork(session_factory)
+                        async with uow_conv:
+                            uow_conv._session.add(ConversationRow(id=conv_id))
+                            await uow_conv.commit()
+                        await websocket.send_text(json.dumps({
+                            "type": "conversation_created", "conversation_id": str(conv_id)
+                        }))
+                    await save_message(session_factory, conv_id, "user", user_text)
+                    await save_message(session_factory, conv_id, "assistant", result.text)
+                    if is_first_message:
+                        is_first_message = False
+                        title = await auto_title(session_factory, conv_id, classifier._llm, user_text)
+                        await websocket.send_text(json.dumps({
+                            "type": "conversation_titled", "conversation_id": str(conv_id), "title": title
+                        }))
+                    await _send_reply(websocket, tts, result.text, event_id_hex, voice_mode=voice_mode)
+                    continue
+
+                elif intent.action == Action.STORE:
+                    # Non-idea stores: save immediately as before
                     memory_uow = SQLAlchemyUnitOfWork(session_factory)
                     mem_svc = MemoryService(uow=memory_uow, embeddings=embeddings)
                     note = await mem_svc.store(
@@ -249,7 +354,7 @@ async def chat_ws(websocket: WebSocket) -> None:
                         "type": "conversation_titled", "conversation_id": str(conv_id), "title": title
                     }))
 
-                await _send_reply(websocket, tts, response_text, event_id_hex, agent_meta)
+                await _send_reply(websocket, tts, response_text, event_id_hex, agent_meta, voice_mode=voice_mode)
 
     except WebSocketDisconnect:
         logger.info("ws_disconnected", client=websocket.client)
@@ -270,13 +375,15 @@ async def _send_reply(
     text: str,
     event_id: str,
     agent_meta: dict | None = None,
+    voice_mode: bool = True,
 ) -> None:
-    try:
-        audio_bytes = await tts.synthesize(text)
-        audio_b64 = base64.b64encode(audio_bytes).decode()
-    except Exception:
-        logger.exception("tts_failed")
-        audio_b64 = None
+    audio_b64 = None
+    if voice_mode:
+        try:
+            audio_bytes = await tts.synthesize(text)
+            audio_b64 = base64.b64encode(audio_bytes).decode()
+        except Exception:
+            logger.exception("tts_failed")
 
     await websocket.send_text(
         json.dumps(
