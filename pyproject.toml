@@ -10,7 +10,6 @@ dependencies = [
     "asyncpg>=0.30.0",
     "alembic>=1.14.0",
     "pgvector>=0.3.6",
-    "aiogram>=3.15.0",
     "pydantic-settings>=2.7.0",
     "structlog>=24.4.0",
     "uuid7>=0.1.0",

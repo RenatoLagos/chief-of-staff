@@ -15,10 +15,6 @@ class Settings(BaseSettings):
     database_pool_size: int = 5
     database_echo: bool = False
 
-    # Telegram
-    telegram_bot_token: SecretStr = SecretStr("changeme")
-    telegram_authorized_user_id: int = 0
-
     # LLM
     anthropic_api_key: SecretStr = SecretStr("changeme")
     openai_api_key: SecretStr = SecretStr("changeme")
