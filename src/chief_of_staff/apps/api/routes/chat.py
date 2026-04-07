@@ -450,7 +450,61 @@ async def upload_audio(request: Request, file: UploadFile, conversation_id: str 
     intent = await classifier.classify(user_text)
     memory_context = None
 
-    if intent.action == Action.STORE:
+    if intent.action == Action.STORE and intent.category == Category.IDEA:
+        # Ideas go through confirmation — return draft, don't save yet
+        extracted = intent.extracted or {}
+        draft_title = (extracted.get("title") or "").strip() or user_text[:80]
+        draft_desc = (extracted.get("description") or "").strip() or user_text
+
+        uow3 = SQLAlchemyUnitOfWork(session_factory)
+        async with uow3:
+            await uow3.events.update_status(event.id, EventStatus.PROCESSED)
+            await uow3.commit()
+
+        # Still respond conversationally
+        _http_history.add_user(user_text)
+        response = await orchestrator.respond(user_text, intent, None, _http_history)
+        _http_history.add_assistant(response.text)
+
+        # Persist conversation
+        import uuid as _uuid
+        conv_id = None
+        if conversation_id:
+            try:
+                conv_id = _uuid.UUID(conversation_id)
+            except ValueError:
+                pass
+        if conv_id is None:
+            from chief_of_staff.domain.models.base import new_id as gen_id
+            from chief_of_staff.infra.database.orm import ConversationRow
+            conv_id = gen_id()
+            uow_conv = SQLAlchemyUnitOfWork(session_factory)
+            async with uow_conv:
+                uow_conv._session.add(ConversationRow(id=conv_id))
+                await uow_conv.commit()
+        await save_message(session_factory, conv_id, "user", user_text)
+        await save_message(session_factory, conv_id, "assistant", response.text)
+        if not conversation_id:
+            await auto_title(session_factory, conv_id, classifier._llm, user_text)
+
+        audio_b64 = None
+        try:
+            tts_bytes = await tts.synthesize(response.text)
+            audio_b64 = base64.b64encode(tts_bytes).decode()
+        except Exception:
+            logger.exception("tts_failed")
+
+        return {
+            "event_id": event.id.hex[:8],
+            "transcript": user_text,
+            "message": response.text,
+            "audio": audio_b64,
+            "conversation_id": str(conv_id),
+            "idea_draft": {"title": draft_title, "description": draft_desc},
+            "intent": {"action": intent.action.value, "category": intent.category.value},
+        }
+
+    elif intent.action == Action.STORE:
         memory_uow = SQLAlchemyUnitOfWork(session_factory)
         mem_svc = MemoryService(uow=memory_uow, embeddings=embeddings)
         note = await mem_svc.store(text=user_text, intent=intent, source_message_id=event.id)

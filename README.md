@@ -143,8 +143,8 @@ src/chief_of_staff/
 
 | Model | Provider | Role | Cost/1M tokens |
 |-------|----------|------|----------------|
-| gpt-4o-mini | OpenAI | Classification, routing, categorization | $0.15 in / $0.60 out |
-| gpt-4o | OpenAI | Orchestration, agents, planner, finance (quick) | $2.50 in / $10 out |
+| gpt-4o-mini | OpenAI | Classification, orchestration, routing, categorization, planner | $0.15 in / $0.60 out |
+| gpt-4o | OpenAI | Multi-agent specialists, finance insights (quick) | $2.50 in / $10 out |
 | gpt-5.4 | OpenAI | Deep finance analysis, idea evaluation | $10 in / $30 out |
 | text-embedding-3-small | OpenAI | Semantic memory (1536 dims) | $0.02 / 1M tokens |
 | claude-haiku-4-5 | Anthropic | Classifier fallback | Fallback only |
@@ -156,13 +156,13 @@ src/chief_of_staff/
 
 | Action | Models Used | ~Cost |
 |--------|------------|-------|
-| Send a chat message | 4o-mini + 4o + embedding | $0.012 |
+| Send a chat message | 4o-mini x2 + embedding | $0.003 |
 | Ask a finance question (quick) | gpt-4o x2 (SQL + interpret) | $0.02 |
 | Ask a finance question (deep) | gpt-5.4 x2 | $0.16 |
 | Generate daily plan | gpt-4o | $0.02 |
 | Evaluate an idea | gpt-5.4 + Tavily search | $0.15 |
 | Bank sync (per transaction) | gpt-4o-mini (categorizer) | $0.001 |
-| Voice message (transcribe + respond) | Whisper (free) + TTS | $0.02 |
+| Voice message (transcribe + respond) | Whisper (free) + 4o-mini + TTS | $0.012 |
 
 ### Voice Pipeline (current)
 
@@ -185,8 +185,9 @@ User speaks into microphone
                │ intent
                ▼
 ┌─────────────────────────────────────┐
-│  Orchestrator (gpt-4o)              │  ~1.0s  ·  $0.010
+│  Orchestrator (gpt-4o-mini)         │  ~0.3s  ·  $0.001
 │  context: intent + history + memory │
+│  (queries route to Multi-Agent/4o)  │
 └──────────────┬──────────────────────┘
                │ response text
                ▼
@@ -198,20 +199,20 @@ User speaks into microphone
                ▼
          Speaker plays
 
-  Total latency: ~3-5s  ·  Total cost: ~$0.02/exchange
+  Total latency: ~2.5-3.5s  ·  Total cost: ~$0.012/exchange
 ```
 
 ### Service → Model Map
 
 ```
 Classifier           → gpt-4o-mini     (fallback: claude-haiku)
-Orchestrator          → gpt-4o          (fallback: claude-sonnet)
+Orchestrator          → gpt-4o-mini     (fallback: claude-sonnet)
 Memory / Embeddings   → text-embedding-3-small
 Multi-Agent Router    → gpt-4o-mini
 Multi-Agent Agents    → gpt-4o          (financial, productivity, health, strategy)
 Finance Insights      → gpt-4o (quick)  / gpt-5.4 (deep)
 Bank Sync Categorizer → gpt-4o-mini     (merchant rules cache skips LLM)
-Planner               → gpt-4o
+Planner               → gpt-4o-mini
 Idea Evaluator        → gpt-5.4 + Tavily web search
 Audio                 → Whisper base (local) + OpenAI TTS-1
 ```

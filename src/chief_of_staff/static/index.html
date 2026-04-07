@@ -492,6 +492,7 @@
         // --- Idea draft UI ---
         function showIdeaDraft(title, description) {
             removeIdeaDraft();
+            pendingIdeaDraft = { title, description };
             const card = document.createElement('div');
             card.id = 'ideaDraftCard';
             card.style.cssText = 'background:var(--surface-1);border:1px solid var(--accent-cyan);border-radius:var(--r-md);padding:var(--sp-3) var(--sp-4);margin:var(--sp-2) var(--sp-4);animation:m-fadeIn var(--dur-med) var(--ease-sharp)';
@@ -512,14 +513,30 @@
             if (existing) existing.remove();
         }
 
+        let pendingIdeaDraft = null;
+
         function confirmIdea() {
-            if (ws && ws.readyState === WebSocket.OPEN) {
+            if (pendingIdeaDraft) {
+                // Save via REST endpoint
+                fetch('/api/ideas', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({
+                        title: pendingIdeaDraft.title,
+                        body: pendingIdeaDraft.description,
+                    }),
+                }).then(() => {
+                    addMessage(`Idea saved: ${pendingIdeaDraft.title}`, 'status');
+                    pendingIdeaDraft = null;
+                });
+            } else if (ws && ws.readyState === WebSocket.OPEN) {
                 ws.send(JSON.stringify({ type: 'confirm_idea', voice_mode: voiceMode }));
             }
             removeIdeaDraft();
         }
 
         function discardIdea() {
+            pendingIdeaDraft = null;
             if (ws && ws.readyState === WebSocket.OPEN) {
                 ws.send(JSON.stringify({ type: 'reject_idea' }));
             }
@@ -756,6 +773,10 @@
                 }
 
                 addMessage(data.message, 'bot', new Date().toISOString());
+
+                if (data.idea_draft) {
+                    showIdeaDraft(data.idea_draft.title, data.idea_draft.description);
+                }
 
                 if (data.audio) {
                     playAudio(data.audio);
