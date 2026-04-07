@@ -92,10 +92,12 @@
                 <span class="m-widget-id">MOD::CALENDAR</span>
                 <span class="m-widget-title">Calendar</span>
             </div>
-            <div class="m-widget-body" style="text-align:center;padding:var(--sp-6)">
-                <div class="m-widget-big m-lime" id="todayDate"></div>
-                <div class="m-widget-sublabel" id="todayDay"></div>
-                <div style="margin-top:var(--sp-4);color:var(--text-3);font-family:var(--font-mono);font-size:10px">GCAL INTEGRATION PENDING</div>
+            <div class="m-widget-body" style="padding:var(--sp-3)">
+                <div style="text-align:center;margin-bottom:var(--sp-3)">
+                    <div class="m-widget-big m-lime" id="todayDate"></div>
+                    <div class="m-widget-sublabel" id="todayDay"></div>
+                </div>
+                <div id="calendarEvents" style="font-size:12px"></div>
             </div>
         </div>
 
@@ -164,6 +166,28 @@
         const now = new Date();
         document.getElementById('todayDate').textContent = now.getDate();
         document.getElementById('todayDay').textContent = now.toLocaleDateString('en', {weekday:'long', month:'long', year:'numeric'});
+
+        async function loadCalendarEvents() {
+            try {
+                const res = await fetch('/api/planner/calendar/today');
+                const events = await res.json();
+                const el = document.getElementById('calendarEvents');
+                if (!events.length) {
+                    el.innerHTML = '<div style="color:var(--text-3);font-family:var(--font-mono);font-size:10px;text-align:center">No events today</div>';
+                    return;
+                }
+                el.innerHTML = events.map(ev => {
+                    const time = ev.all_day ? 'ALL DAY' : new Date(ev.start).toLocaleTimeString('en', {hour:'2-digit', minute:'2-digit', hour12:false}) + '–' + new Date(ev.end).toLocaleTimeString('en', {hour:'2-digit', minute:'2-digit', hour12:false});
+                    return `<div style="display:flex;gap:var(--sp-2);align-items:baseline;padding:var(--sp-1) 0;border-bottom:1px solid var(--line-subtle)">
+                        <span style="font-family:var(--font-mono);font-size:10px;color:var(--accent-lime);min-width:80px">${time}</span>
+                        <span style="color:var(--text-1)">${ev.summary}</span>
+                    </div>`;
+                }).join('');
+            } catch (e) {
+                document.getElementById('calendarEvents').innerHTML = '<div style="color:var(--text-3);font-family:var(--font-mono);font-size:10px;text-align:center">Calendar unavailable</div>';
+            }
+        }
+        loadCalendarEvents();
 
         // --- Widget data loading ---
         async function loadWidgets() {

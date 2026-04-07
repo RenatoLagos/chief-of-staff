@@ -61,6 +61,41 @@ class HabitOut(BaseModel):
     status: str
 
 
+@router.post("/daily-tasks/run")
+async def run_daily_tasks(request: Request) -> dict:
+    """Manually trigger all daily scheduled tasks."""
+    scheduler = getattr(request.app.state, "daily_scheduler", None)
+    if not scheduler:
+        return {"error": "Daily scheduler not configured"}
+    results = await scheduler.run_now()
+    return {"status": "done", "results": results}
+
+
+@router.get("/calendar/today")
+async def get_today_calendar(request: Request) -> list[dict]:
+    """Get today's Google Calendar events."""
+    gcal = getattr(request.app.state, "gcal", None)
+    if not gcal:
+        return []
+    try:
+        events = await gcal.get_today_events()
+        return [
+            {
+                "id": ev.id,
+                "summary": ev.summary,
+                "start": ev.start.isoformat(),
+                "end": ev.end.isoformat(),
+                "location": ev.location,
+                "all_day": ev.all_day,
+            }
+            for ev in events
+        ]
+    except Exception:
+        import structlog
+        structlog.get_logger().exception("gcal_today_failed")
+        return []
+
+
 @router.post("/generate")
 async def generate_plan(request: Request) -> dict:
     """Generate today's daily plan using AI."""
@@ -145,6 +180,26 @@ async def generate_plan(request: Request) -> dict:
             "category": h.category,
         }
 
+    # Fetch Google Calendar events (if configured)
+    calendar_events: list[dict] = []
+    gcal = getattr(request.app.state, "gcal", None)
+    if gcal:
+        try:
+            events = await gcal.get_today_events()
+            calendar_events = [
+                {
+                    "summary": ev.summary,
+                    "start": ev.start.strftime("%H:%M") if not ev.all_day else "ALL DAY",
+                    "end": ev.end.strftime("%H:%M") if not ev.all_day else "",
+                    "location": ev.location,
+                    "all_day": ev.all_day,
+                }
+                for ev in events
+            ]
+        except Exception:
+            import structlog
+            structlog.get_logger().exception("gcal_fetch_failed")
+
     # Generate plan via AI
     orchestrator_llm = request.app.state.orchestrator._llm
     planner = PlannerService(llm=orchestrator_llm)
@@ -152,6 +207,7 @@ async def generate_plan(request: Request) -> dict:
         pending_tasks=[task_to_dict(t) for t in pending_rows],
         overdue_tasks=[task_to_dict(t) for t in overdue_rows],
         habits_today=[habit_to_dict(h) for h in habits_today],
+        calendar_events=calendar_events if calendar_events else None,
     )
 
     # Persist

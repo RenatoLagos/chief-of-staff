@@ -19,13 +19,15 @@ who knows the user's priorities, habits, and schedule.
 **Today is {today} ({weekday}).**
 
 CRITICAL RULES:
-- ONLY include items from the TASKS and HABITS provided below. Do NOT invent tasks, meetings, commutes, or activities that are not in the input data.
+- ONLY include items from the TASKS, HABITS, and CALENDAR EVENTS provided below. Do NOT invent tasks, meetings, commutes, or activities that are not in the input data.
+- CALENDAR EVENTS are FIXED — schedule tasks and habits AROUND them, never overlap.
 - If the input has no tasks and only habits, the plan should contain ONLY those habits with reasonable time slots.
 - Prioritize: urgent/overdue tasks first, then high-priority, then normal
 - Include all active habits scheduled for today
 - If there are too many tasks, push low-priority ones to backlog
 - Time format: "HH:MM" (24h)
 - Do NOT add "Morning Routine", "Lunch Break", "Commute", "Dinner" or any filler items unless they exist as actual tasks or habits in the input.
+- Calendar events source should be "calendar".
 
 RESPOND ONLY with valid JSON (no markdown):
 {{
@@ -62,10 +64,11 @@ class PlannerService:
         pending_tasks: list[dict],
         overdue_tasks: list[dict],
         habits_today: list[dict],
+        calendar_events: list[dict] | None = None,
         user_preferences: dict | None = None,
     ) -> dict[str, Any]:
         today = datetime.now(UTC)
-        context = self._build_context(pending_tasks, overdue_tasks, habits_today, user_preferences)
+        context = self._build_context(pending_tasks, overdue_tasks, habits_today, calendar_events, user_preferences)
         system = PLANNER_SYSTEM.format(
             today=today.strftime("%Y-%m-%d"),
             weekday=today.strftime("%A"),
@@ -104,9 +107,19 @@ class PlannerService:
         pending_tasks: list[dict],
         overdue_tasks: list[dict],
         habits_today: list[dict],
-        user_preferences: dict | None,
+        calendar_events: list[dict] | None = None,
+        user_preferences: dict | None = None,
     ) -> str:
         parts = []
+
+        if calendar_events:
+            parts.append("## CALENDAR EVENTS (fixed — schedule tasks AROUND these)")
+            for ev in calendar_events:
+                loc = f" @ {ev['location']}" if ev.get("location") else ""
+                if ev.get("all_day"):
+                    parts.append(f"- [ALL DAY] {ev['summary']}{loc}")
+                else:
+                    parts.append(f"- {ev['start']}–{ev['end']} {ev['summary']}{loc}")
 
         if overdue_tasks:
             parts.append("## OVERDUE TASKS (must address today)")

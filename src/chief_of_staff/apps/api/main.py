@@ -126,6 +126,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         gmail_secret = settings.gmail_client_secret.get_secret_value()
         gmail_refresh = settings.gmail_refresh_token.get_secret_value()
         if gmail_client_id and gmail_secret and gmail_refresh:
+            # Google Calendar (same OAuth credentials)
+            from chief_of_staff.infra.google.calendar import GoogleCalendarClient
+            app.state.gcal = GoogleCalendarClient(
+                client_id=gmail_client_id,
+                client_secret=gmail_secret,
+                refresh_token=gmail_refresh,
+            )
+            logger.info("gcal_enabled")
+
             from chief_of_staff.infra.banking.gmail_client import GmailClient
             from chief_of_staff.infra.banking.n26_email import N26EmailAdapter
             gmail_client = GmailClient(
@@ -138,6 +147,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             logger.info("n26_email_provider_enabled")
         else:
             app.state.gmail_client = None
+            app.state.gcal = None
             logger.info("n26_email_provider_disabled", reason="missing Gmail credentials")
 
         app.state.bank_sync = BankSyncService(
@@ -177,8 +187,80 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         sync_task = asyncio.create_task(auto_sync_loop())
 
-        logger.info("app_started", api_port=settings.api_port, auto_sync="enabled_4h")
+        # Daily scheduled tasks (runs once per day at 07:00 UTC)
+        from chief_of_staff.domain.services.daily_tasks import DailyScheduler
+        daily = DailyScheduler(run_hour=7)
+
+        # Task: Morning brief — auto-generate today's plan if not already generated
+        async def morning_plan():
+            from chief_of_staff.domain.services.planner import PlannerService, persist_plan
+            today = datetime.now(UTC).date()
+            uow_check = SQLAlchemyUnitOfWork(app.state.session_factory)
+            async with uow_check:
+                from chief_of_staff.infra.database.orm import DailyPlanRow
+                existing = (await uow_check._session.execute(
+                    sa_select(DailyPlanRow).where(DailyPlanRow.plan_date == today)
+                )).scalar_one_or_none()
+            if existing:
+                logger.info("morning_plan_skip", reason="already exists")
+                return
+            # Gather tasks + habits (same as the /generate endpoint)
+            from chief_of_staff.infra.database.orm import HabitRow, TaskRow
+            uow_data = SQLAlchemyUnitOfWork(app.state.session_factory)
+            async with uow_data:
+                overdue = (await uow_data._session.execute(
+                    sa_select(TaskRow).where(TaskRow.status == "pending", TaskRow.due_at < datetime.now(UTC))
+                )).scalars().all()
+                pending = (await uow_data._session.execute(
+                    sa_select(TaskRow).where(TaskRow.status == "pending", (TaskRow.due_at >= datetime.now(UTC)) | (TaskRow.due_at.is_(None))).limit(20)
+                )).scalars().all()
+                habits = (await uow_data._session.execute(
+                    sa_select(HabitRow).where(HabitRow.status == "active")
+                )).scalars().all()
+            weekday = datetime.now(UTC).weekday()
+            habits_today = [h for h in habits if h.frequency == "daily" or (h.frequency == "weekly" and isinstance(h.days_of_week, list) and weekday in h.days_of_week)]
+            # Calendar events
+            cal_events = []
+            gcal = getattr(app.state, "gcal", None)
+            if gcal:
+                try:
+                    evs = await gcal.get_today_events()
+                    cal_events = [{"summary": e.summary, "start": e.start.strftime("%H:%M") if not e.all_day else "ALL DAY", "end": e.end.strftime("%H:%M") if not e.all_day else "", "location": e.location, "all_day": e.all_day} for e in evs]
+                except Exception:
+                    logger.exception("morning_gcal_failed")
+            planner = PlannerService(llm=app.state.orchestrator._llm)
+            plan_data = await planner.generate_plan(
+                pending_tasks=[{"id": str(t.id), "title": t.title, "due_at": t.due_at.isoformat() if t.due_at else None, "priority": t.priority, "domain": t.domain} for t in list(overdue) + list(pending)],
+                overdue_tasks=[],
+                habits_today=[{"id": str(h.id), "title": h.title, "preferred_time": h.preferred_time, "duration_minutes": h.duration_minutes, "category": h.category} for h in habits_today],
+                calendar_events=cal_events or None,
+            )
+            uow_save = SQLAlchemyUnitOfWork(app.state.session_factory)
+            await persist_plan(uow_save, plan_data, today, plan_data.get("model", ""))
+            logger.info("morning_plan_generated", items=len(plan_data.get("items", [])))
+
+        # Task: Bank auto-sync (moved into daily tasks too)
+        async def daily_bank_sync():
+            uow = SQLAlchemyUnitOfWork(app.state.session_factory)
+            async with uow:
+                rows = (await uow._session.execute(
+                    sa_select(BankAccountRow).where(BankAccountRow.status == "active", BankAccountRow.provider != "csv")
+                )).scalars().all()
+            for acc in rows:
+                try:
+                    result = await app.state.bank_sync.sync_account(acc.id)
+                    logger.info("daily_sync_done", account_id=str(acc.id), **result)
+                except Exception:
+                    logger.exception("daily_sync_failed", account_id=str(acc.id))
+
+        daily.register("morning_plan", morning_plan)
+        daily.register("bank_sync", daily_bank_sync)
+        app.state.daily_scheduler = daily
+        daily_task = asyncio.create_task(daily.run_loop())
+
+        logger.info("app_started", api_port=settings.api_port, auto_sync="enabled_4h", daily_tasks=list(daily._tasks.keys()))
         yield
+        daily_task.cancel()
         sync_task.cancel()
         if app.state.gmail_client:
             await app.state.gmail_client.close()
