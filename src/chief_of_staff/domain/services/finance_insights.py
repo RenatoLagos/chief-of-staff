@@ -89,7 +89,7 @@ class FinanceInsightsService:
             sql_response = await llm.generate(
                 prompt=f"User question: {question}",
                 system=INSIGHTS_SYSTEM,
-                max_tokens=500,
+                max_tokens=2000 if deep else 500,
                 temperature=0.0,
             )
             content = sql_response.content.strip()
@@ -143,7 +143,7 @@ class FinanceInsightsService:
             answer_response = await llm.generate(
                 prompt=answer_prompt,
                 system=ANSWER_SYSTEM,
-                max_tokens=1000 if deep else 500,
+                max_tokens=2000 if deep else 500,
                 temperature=0.0,
             )
             answer = answer_response.content.strip()
