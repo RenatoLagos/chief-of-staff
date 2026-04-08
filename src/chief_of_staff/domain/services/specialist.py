@@ -109,10 +109,12 @@ async def _handle_expense(uow: Any, note: Note, extracted: dict) -> dict:
 
 
 async def _handle_workout(uow: Any, note: Note, extracted: dict) -> dict:
-    from chief_of_staff.infra.database.orm import WorkoutRow
+    from chief_of_staff.infra.database.orm import ExerciseSetRow, WorkoutRow
+    from chief_of_staff.domain.services.workout_parser import parse_workout_text
 
+    workout_id = new_id()
     row = WorkoutRow(
-        id=new_id(),
+        id=workout_id,
         note_id=note.id,
         activity=extracted.get("activity", "exercise"),
         duration_minutes=extracted.get("duration_minutes"),
@@ -122,7 +124,30 @@ async def _handle_workout(uow: Any, note: Note, extracted: dict) -> dict:
     uow._session.add(row)
     await uow._session.flush()
 
-    return {"workout_id": str(row.id), "activity": row.activity, "duration": row.duration_minutes}
+    # Auto-parse exercise sets from details text
+    details = extracted.get("details") or ""
+    parsed_sets = parse_workout_text(details)
+    for ps in parsed_sets:
+        uow._session.add(ExerciseSetRow(
+            id=new_id(),
+            workout_id=workout_id,
+            exercise_name=ps.exercise_name,
+            set_number=ps.set_number,
+            reps=ps.reps,
+            weight_kg=ps.weight_kg,
+            set_type=ps.set_type,
+            notes=ps.notes,
+        ))
+    if parsed_sets:
+        await uow._session.flush()
+
+    return {
+        "workout_id": str(workout_id),
+        "activity": row.activity,
+        "duration": row.duration_minutes,
+        "exercises_parsed": len(set(ps.exercise_name for ps in parsed_sets)),
+        "sets_parsed": len(parsed_sets),
+    }
 
 
 async def _handle_project(uow: Any, note: Note, extracted: dict) -> dict:

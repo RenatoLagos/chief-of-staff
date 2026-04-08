@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 
 from chief_of_staff.domain.models.base import new_id
 from chief_of_staff.infra.database.orm import (
+    ExerciseSetRow,
     HabitCompletionRow,
     HabitRow,
     HealthMetricRow,
@@ -89,6 +90,29 @@ async def delete_workout(request: Request, workout_id: UUID) -> dict:
         await uow._session.execute(sa_delete(WorkoutRow).where(WorkoutRow.id == workout_id))
         await uow.commit()
     return {"status": "deleted", "id": str(workout_id)}
+
+
+@router.get("/workouts/{workout_id}/sets")
+async def get_workout_sets(request: Request, workout_id: UUID) -> list[dict]:
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    async with uow:
+        rows = (await uow._session.execute(
+            select(ExerciseSetRow)
+            .where(ExerciseSetRow.workout_id == workout_id)
+            .order_by(ExerciseSetRow.exercise_name, ExerciseSetRow.set_number)
+        )).scalars().all()
+    return [
+        {
+            "id": str(r.id),
+            "exercise_name": r.exercise_name,
+            "set_number": r.set_number,
+            "reps": r.reps,
+            "weight_kg": float(r.weight_kg) if r.weight_kg else None,
+            "set_type": r.set_type,
+            "notes": r.notes,
+        }
+        for r in rows
+    ]
 
 
 # --- Health Metrics ---

@@ -87,12 +87,41 @@
                     const date = new Date(w.created_at).toLocaleDateString('en', {month:'short', day:'numeric'});
                     const stats = [w.duration_minutes ? w.duration_minutes + ' min' : '', w.distance_km ? w.distance_km + ' km' : ''].filter(Boolean).join(' · ');
                     return `<div class="m-panel fit-workout" style="margin-bottom:var(--sp-2)">
-                        <div class="fit-top"><span style="font-size:13px;font-weight:600">${escHtml(w.activity)}</span><span style="display:flex;align-items:center;gap:var(--sp-2)"><span class="m-mono m-dim" style="font-size:10px">${date}</span><button onclick="deleteWorkout('${w.id}')" style="background:none;border:none;color:var(--text-3);cursor:pointer;font-size:12px;padding:0">✕</button></span></div>
+                        <div class="fit-top"><span style="font-size:13px;font-weight:600">${escHtml(w.activity)}</span><span style="display:flex;align-items:center;gap:var(--sp-2)"><span class="m-mono m-dim" style="font-size:10px">${date}</span><button onclick="toggleSets('${w.id}')" style="background:none;border:none;color:var(--accent-teal);cursor:pointer;font-family:var(--font-mono);font-size:10px;padding:0">SETS</button><button onclick="deleteWorkout('${w.id}')" style="background:none;border:none;color:var(--text-3);cursor:pointer;font-size:12px;padding:0">✕</button></span></div>
                         ${stats ? `<div class="m-mono" style="font-size:11px;color:var(--text-2);margin-top:2px">${stats}</div>` : ''}
-                        ${w.details ? `<div class="m-mono" style="font-size:11px;color:var(--text-3);margin-top:2px">${escHtml(w.details)}</div>` : ''}
+                        <div id="sets-${w.id}" style="display:none;margin-top:var(--sp-2)"></div>
                     </div>`;
                 }).join('');
             }
+        }
+
+        async function toggleSets(workoutId) {
+            const el = document.getElementById('sets-' + workoutId);
+            if (el.style.display !== 'none') {
+                el.style.display = 'none';
+                return;
+            }
+            el.innerHTML = '<div class="m-mono" style="font-size:10px;color:var(--text-3)">Loading...</div>';
+            el.style.display = '';
+            const res = await fetch(`/api/fitness/workouts/${workoutId}/sets`);
+            const sets = await res.json();
+            if (!sets.length) {
+                el.innerHTML = '<div class="m-mono" style="font-size:10px;color:var(--text-3)">No structured sets</div>';
+                return;
+            }
+            let currentEx = '';
+            let html = '';
+            for (const s of sets) {
+                if (s.exercise_name !== currentEx) {
+                    currentEx = s.exercise_name;
+                    html += `<div style="font-size:12px;font-weight:600;color:var(--accent-green);margin-top:var(--sp-2);margin-bottom:var(--sp-1)">${escHtml(currentEx)}</div>`;
+                }
+                const weight = s.weight_kg ? `${s.weight_kg}kg` : 'BW';
+                const reps = s.reps ? `${s.reps}` : '-';
+                const note = s.notes ? ` <span style="color:var(--text-3)">${escHtml(s.notes)}</span>` : '';
+                html += `<div style="font-family:var(--font-mono);font-size:11px;color:var(--text-2);padding:1px 0">  ${s.set_number}. ${reps} × ${weight}${note}</div>`;
+            }
+            el.innerHTML = html;
         }
 
         async function deleteWorkout(id) {

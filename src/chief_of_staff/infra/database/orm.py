@@ -139,6 +139,24 @@ class WorkoutRow(Base):
     )
 
 
+class ExerciseSetRow(Base):
+    __tablename__ = "exercise_sets"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    workout_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("workouts.id", ondelete="CASCADE"), nullable=False)
+    exercise_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    set_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    reps: Mapped[int | None] = mapped_column(Integer)
+    weight_kg: Mapped[Decimal | None] = mapped_column(Numeric(8, 2))
+    duration_seconds: Mapped[int | None] = mapped_column(Integer)
+    distance_km: Mapped[Decimal | None] = mapped_column(Numeric(8, 2))
+    set_type: Mapped[str] = mapped_column(String(20), nullable=False, default="normal")
+    notes: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
 class ProjectRow(Base):
     __tablename__ = "projects"
 
