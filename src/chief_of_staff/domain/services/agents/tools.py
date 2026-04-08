@@ -296,6 +296,31 @@ def build_tools(session_factory: async_sessionmaker, finance_insights=None) -> d
             "suggestion": suggestion,
         }
 
+    async def get_todays_workout() -> dict:
+        """Get today's prescribed workout with exercise list and suggested weights."""
+        from chief_of_staff.domain.services.training_templates import get_today_template
+        template = get_today_template()
+        if not template:
+            return {"rest_day": True, "message": "Rest day today."}
+
+        from chief_of_staff.infra.database.orm import ExerciseSetRow, WorkoutRow
+        exercises = []
+        async with SQLAlchemyUnitOfWork(session_factory) as uow:
+            for ex in template.exercises:
+                last = (await uow._session.execute(
+                    select(ExerciseSetRow)
+                    .join(WorkoutRow, WorkoutRow.id == ExerciseSetRow.workout_id)
+                    .where(ExerciseSetRow.exercise_name.ilike(f"%{ex.name}%"))
+                    .order_by(WorkoutRow.created_at.desc())
+                    .limit(ex.sets)
+                )).scalars().all()
+                last_w = max((float(s.weight_kg) for s in last if s.weight_kg), default=None)
+                exercises.append({
+                    "name": ex.name, "sets": ex.sets, "reps": ex.rep_range,
+                    "last_weight": f"{last_w}kg" if last_w else "no history",
+                })
+        return {"template": template.name, "exercises": exercises}
+
     # ═══ FINANCE INSIGHTS TOOL (SQL + LLM) ═══
 
     async def ask_finance_insights(question: str, deep: bool = False) -> dict:
@@ -425,6 +450,12 @@ def build_tools(session_factory: async_sessionmaker, finance_insights=None) -> d
                 "required": ["note_type"],
             },
             handler=get_recent_notes_by_type,
+        ),
+        "get_todays_workout": Tool(
+            name="get_todays_workout",
+            description="Get today's prescribed training session with exercises, sets, reps, and suggested weights based on history. Use when user says 'what should I do today', 'gym today', 'my workout'.",
+            parameters={"type": "object", "properties": {}, "required": []},
+            handler=get_todays_workout,
         ),
         "get_exercise_suggestion": Tool(
             name="get_exercise_suggestion",

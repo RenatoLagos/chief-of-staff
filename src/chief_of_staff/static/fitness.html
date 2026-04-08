@@ -37,6 +37,10 @@
             <span class="m-section-title">Weekly Plan</span>
         </div>
         <div id="trainingPlan"></div>
+        <div id="todayWorkout" style="display:none;padding:0 var(--sp-4) var(--sp-3)"></div>
+        <div style="padding:0 var(--sp-4) var(--sp-3)">
+            <button class="m-btn m-btn-primary" onclick="loadTodayWorkout()" id="todayBtn" style="width:100%">Show Today's Workout</button>
+        </div>
     </div>
 
     <!-- MOD::VOLUME -->
@@ -174,6 +178,61 @@
                     ${todayBadge}
                 </div>`;
             }).join('');
+        }
+
+        async function loadTodayWorkout() {
+            const res = await fetch('/api/fitness/today');
+            const data = await res.json();
+            const el = document.getElementById('todayWorkout');
+            const btn = document.getElementById('todayBtn');
+
+            if (data.rest_day) {
+                el.innerHTML = `<div class="m-panel" style="border-left:2px solid var(--text-3);text-align:center;padding:var(--sp-4)">
+                    <div style="font-size:14px;color:var(--text-2)">${data.message}</div>
+                </div>`;
+                el.style.display = '';
+                btn.style.display = 'none';
+                return;
+            }
+
+            let html = `<div style="font-family:var(--font-display);font-size:16px;font-weight:600;color:var(--accent-lime);margin-bottom:var(--sp-2)">${escHtml(data.template_name)}</div>`;
+
+            if (data.warmup) {
+                html += `<div style="font-family:var(--font-mono);font-size:10px;color:var(--accent-orange);text-transform:uppercase;margin-bottom:var(--sp-1)">WARM UP</div>
+                    <div style="font-size:12px;color:var(--text-2);margin-bottom:var(--sp-3)">${escHtml(data.warmup)}</div>`;
+            }
+
+            for (const ex of data.exercises) {
+                const weightBadge = ex.suggested_weight_kg
+                    ? `<span style="font-family:var(--font-display);font-weight:700;color:var(--accent-lime)">${ex.suggested_weight_kg}kg</span>`
+                    : '<span style="color:var(--text-3)">—</span>';
+                const lastInfo = ex.last_weight_kg
+                    ? `<span style="font-family:var(--font-mono);font-size:9px;color:var(--text-3)">last: ${ex.last_weight_kg}kg × ${ex.last_avg_reps}</span>`
+                    : '';
+
+                html += `<div class="m-panel" style="margin-bottom:var(--sp-2);border-left:2px solid var(--accent-green)">
+                    <div style="display:flex;justify-content:space-between;align-items:baseline">
+                        <span style="font-size:13px;font-weight:600">${escHtml(ex.name)}</span>
+                        ${weightBadge}
+                    </div>
+                    <div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:2px">
+                        <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-2)">${ex.sets} × ${ex.rep_range} · ${ex.rest_seconds}s rest</span>
+                        ${lastInfo}
+                    </div>
+                    <div style="font-family:var(--font-mono);font-size:10px;color:var(--accent-orange);margin-top:2px">${escHtml(ex.suggestion)}</div>
+                    ${ex.notes ? `<div style="font-size:10px;color:var(--text-3);margin-top:1px">${escHtml(ex.notes)}</div>` : ''}
+                </div>`;
+            }
+
+            if (data.cooldown) {
+                html += `<div style="font-family:var(--font-mono);font-size:10px;color:var(--accent-teal);text-transform:uppercase;margin-top:var(--sp-2)">COOL DOWN</div>
+                    <div style="font-size:12px;color:var(--text-2)">${escHtml(data.cooldown)}</div>`;
+            }
+
+            el.innerHTML = html;
+            el.style.display = '';
+            btn.textContent = 'Hide Workout';
+            btn.onclick = () => { el.style.display = 'none'; btn.textContent = "Show Today's Workout"; btn.onclick = loadTodayWorkout; };
         }
 
         async function completeTraining(habitId) {

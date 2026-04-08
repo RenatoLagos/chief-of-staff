@@ -164,6 +164,86 @@ async def get_training_plan(request: Request) -> list[dict]:
     return result
 
 
+# --- Today's Workout (with suggested weights) ---
+
+@router.get("/today")
+async def todays_workout(request: Request, day: int | None = None) -> dict:
+    """Get today's prescribed workout with suggested weights based on history."""
+    from chief_of_staff.domain.services.training_templates import get_today_template, get_template_by_day
+
+    template = get_template_by_day(day) if day is not None else get_today_template()
+    if not template:
+        return {"rest_day": True, "message": "Rest day. Active recovery: walk, stretch, mobility."}
+
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    exercises_out = []
+
+    async with uow:
+        for ex in template.exercises:
+            # Find last sets for this exercise
+            last_sets = (await uow._session.execute(
+                select(ExerciseSetRow)
+                .join(WorkoutRow, WorkoutRow.id == ExerciseSetRow.workout_id)
+                .where(ExerciseSetRow.exercise_name.ilike(f"%{ex.name}%"))
+                .order_by(WorkoutRow.created_at.desc(), ExerciseSetRow.set_number)
+                .limit(ex.sets * 2)
+            )).scalars().all()
+
+            last_weight = None
+            last_reps = None
+            suggested_weight = None
+            suggestion = ""
+
+            if last_sets:
+                # Get the most recent session's sets
+                last_weight = max(float(s.weight_kg) for s in last_sets if s.weight_kg) if any(s.weight_kg for s in last_sets) else None
+                last_reps = round(sum(s.reps or 0 for s in last_sets[:ex.sets]) / min(len(last_sets), ex.sets))
+
+                if last_weight and last_reps:
+                    # Parse target rep range
+                    try:
+                        parts = ex.rep_range.replace("/leg", "").split("-")
+                        target_max = int(parts[-1]) if parts[-1].isdigit() else 12
+                    except (ValueError, IndexError):
+                        target_max = 12
+
+                    if last_reps >= target_max:
+                        bump = 2.5 if last_weight < 60 else 5.0
+                        suggested_weight = last_weight + bump
+                        suggestion = f"Hit {last_reps} reps last time — increase to {suggested_weight}kg"
+                    elif last_reps >= target_max - 2:
+                        suggested_weight = last_weight
+                        suggestion = f"Almost there ({last_reps} reps) — same weight, push for {target_max}"
+                    else:
+                        suggested_weight = last_weight
+                        suggestion = f"Stay at {last_weight}kg until you hit {target_max} reps"
+                else:
+                    suggestion = "Log your sets to get weight suggestions"
+            else:
+                suggestion = "First time — start light and find your working weight"
+
+            exercises_out.append({
+                "name": ex.name,
+                "sets": ex.sets,
+                "rep_range": ex.rep_range,
+                "muscle": ex.muscle,
+                "rest_seconds": ex.rest_seconds,
+                "notes": ex.notes,
+                "last_weight_kg": last_weight,
+                "last_avg_reps": last_reps,
+                "suggested_weight_kg": suggested_weight,
+                "suggestion": suggestion,
+            })
+
+    return {
+        "rest_day": False,
+        "template_name": template.name,
+        "warmup": template.warmup,
+        "cooldown": template.cooldown,
+        "exercises": exercises_out,
+    }
+
+
 # --- Exercise PRs & History ---
 
 @router.get("/exercises")
