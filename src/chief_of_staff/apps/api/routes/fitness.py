@@ -115,6 +115,55 @@ async def get_workout_sets(request: Request, workout_id: UUID) -> list[dict]:
     ]
 
 
+# --- Training Plan ---
+
+@router.get("/training-plan")
+async def get_training_plan(request: Request) -> list[dict]:
+    """Get weekly training plan (habits with category=training)."""
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    day_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+    async with uow:
+        habits = (await uow._session.execute(
+            select(HabitRow).where(HabitRow.category == "training", HabitRow.status == "active")
+        )).scalars().all()
+
+        # Check completions for this week
+        now = datetime.now(UTC)
+        week_start = now - timedelta(days=now.weekday())
+        week_start = week_start.replace(hour=0, minute=0, second=0, microsecond=0)
+
+        completions = (await uow._session.execute(
+            select(HabitCompletionRow)
+            .where(HabitCompletionRow.completed_at >= week_start)
+        )).scalars().all()
+
+    completed_habit_ids = {c.habit_id for c in completions}
+    today_weekday = now.weekday()
+
+    result = []
+    for h in habits:
+        days = h.days_of_week if isinstance(h.days_of_week, list) else []
+        day_labels = [day_names[d] for d in days if d < 7]
+        is_today = today_weekday in days
+        done_this_week = h.id in completed_habit_ids
+
+        result.append({
+            "id": str(h.id),
+            "title": h.title,
+            "days": days,
+            "day_labels": day_labels,
+            "preferred_time": h.preferred_time,
+            "duration_minutes": h.duration_minutes,
+            "is_today": is_today,
+            "done_this_week": done_this_week,
+        })
+
+    # Sort by day of week
+    result.sort(key=lambda x: x["days"][0] if x["days"] else 7)
+    return result
+
+
 # --- Exercise PRs & History ---
 
 @router.get("/exercises")
