@@ -68,8 +68,44 @@ def _is_exercise_name(line: str) -> bool:
     return True
 
 
+def _normalize_text(text: str) -> str:
+    """Normalize compact formats into multiline format the parser expects.
+
+    Handles: "Press bench: 15x40kg, 10x60kg; Cable fly: 8x9kg, 8x9kg"
+    Converts to:
+        Press bench
+        15x40kg
+        10x60kg
+        Cable fly
+        8x9kg
+        8x9kg
+    """
+    # If text has "exercise: sets; exercise: sets" format, normalize it
+    if ";" in text and ":" in text:
+        lines = []
+        for segment in text.split(";"):
+            segment = segment.strip()
+            if not segment:
+                continue
+            if ":" in segment:
+                name, rest = segment.split(":", 1)
+                lines.append(name.strip())
+                for part in rest.split(","):
+                    part = part.strip()
+                    if part:
+                        lines.append(part)
+            else:
+                for part in segment.split(","):
+                    part = part.strip()
+                    if part:
+                        lines.append(part)
+        return "\n".join(lines)
+    return text
+
+
 def parse_workout_text(text: str) -> list[ParsedSet]:
     """Parse freeform workout text into structured sets."""
+    text = _normalize_text(text)
     lines = text.strip().split("\n")
     sets: list[ParsedSet] = []
     current_exercise = ""
