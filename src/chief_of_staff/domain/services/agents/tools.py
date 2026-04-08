@@ -247,6 +247,55 @@ def build_tools(session_factory: async_sessionmaker, finance_insights=None) -> d
             for r in rows
         ]
 
+    # ═══ FITNESS / PROGRESSIVE OVERLOAD TOOL ═══
+
+    async def get_exercise_suggestion(exercise_name: str) -> dict:
+        """Get progressive overload suggestion for an exercise based on last workout."""
+        from chief_of_staff.infra.database.orm import ExerciseSetRow, WorkoutRow
+        from chief_of_staff.domain.services.muscle_groups import classify_muscle_group
+        async with SQLAlchemyUnitOfWork(session_factory) as uow:
+            rows = (await uow._session.execute(
+                select(ExerciseSetRow, WorkoutRow.created_at.label("workout_date"))
+                .join(WorkoutRow, WorkoutRow.id == ExerciseSetRow.workout_id)
+                .where(ExerciseSetRow.exercise_name.ilike(f"%{exercise_name}%"))
+                .order_by(WorkoutRow.created_at.desc(), ExerciseSetRow.set_number)
+                .limit(20)
+            )).all()
+
+        if not rows:
+            return {"exercise": exercise_name, "suggestion": "No history found. Start with a comfortable weight and 3x8-12 reps."}
+
+        last_sets = []
+        last_date = None
+        for es, wd in rows:
+            d = wd.strftime("%Y-%m-%d")
+            if last_date is None:
+                last_date = d
+            if d != last_date:
+                break
+            last_sets.append({"reps": es.reps, "weight_kg": float(es.weight_kg) if es.weight_kg else 0})
+
+        avg_reps = sum(s["reps"] or 0 for s in last_sets) / len(last_sets) if last_sets else 0
+        max_weight = max((s["weight_kg"] for s in last_sets), default=0)
+        muscle = classify_muscle_group(exercise_name)
+
+        suggestion = ""
+        if avg_reps >= 12:
+            bump = 2.5 if max_weight < 60 else 5.0
+            suggestion = f"You hit {avg_reps:.0f} avg reps last time — increase weight by {bump}kg (try {max_weight + bump}kg)."
+        elif avg_reps >= 8:
+            suggestion = f"Good range ({avg_reps:.0f} avg reps). Try adding 1 more rep per set before increasing weight."
+        else:
+            suggestion = f"Low reps ({avg_reps:.0f} avg). Keep the same weight and work toward 3x8 before increasing."
+
+        return {
+            "exercise": exercise_name,
+            "muscle_group": muscle,
+            "last_date": last_date,
+            "last_sets": last_sets,
+            "suggestion": suggestion,
+        }
+
     # ═══ FINANCE INSIGHTS TOOL (SQL + LLM) ═══
 
     async def ask_finance_insights(question: str, deep: bool = False) -> dict:
@@ -376,6 +425,18 @@ def build_tools(session_factory: async_sessionmaker, finance_insights=None) -> d
                 "required": ["note_type"],
             },
             handler=get_recent_notes_by_type,
+        ),
+        "get_exercise_suggestion": Tool(
+            name="get_exercise_suggestion",
+            description="Get progressive overload suggestion for a gym exercise. Shows last workout sets and recommends weight/rep changes.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "exercise_name": {"type": "string", "description": "Exercise name (e.g. 'bench press', 'squat')"},
+                },
+                "required": ["exercise_name"],
+            },
+            handler=get_exercise_suggestion,
         ),
         "ask_finance_insights": Tool(
             name="ask_finance_insights",

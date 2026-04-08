@@ -30,6 +30,16 @@
 
     <div class="m-grid m-grid-auto" id="overview" style="padding-top: var(--sp-3);"></div>
 
+    <!-- MOD::VOLUME -->
+    <div class="m-section">
+        <div class="m-section-header">
+            <span class="m-panel-id" style="color:var(--accent-cyan)">MOD::VOLUME</span>
+            <span class="m-section-title">Weekly Volume</span>
+            <span id="volumeTotal" style="margin-left:auto;font-family:var(--font-mono);font-size:11px;color:var(--text-3)"></span>
+        </div>
+        <div id="volumeList"></div>
+    </div>
+
     <!-- MOD::PRS -->
     <div class="m-section">
         <div class="m-section-header">
@@ -104,6 +114,34 @@
                     </div>`;
                 }).join('');
             }
+        }
+
+        // --- Weekly Volume ---
+        async function loadVolume() {
+            const res = await fetch('/api/fitness/volume/weekly');
+            const data = await res.json();
+            const el = document.getElementById('volumeList');
+            const totalEl = document.getElementById('volumeTotal');
+            if (!data.muscle_groups.length) {
+                el.innerHTML = '<div class="m-empty">No sets this week. Log a workout to see volume.</div>';
+                totalEl.textContent = '';
+                return;
+            }
+            totalEl.textContent = `${data.total_sets} sets · ${data.total_volume_kg}kg total`;
+            const maxSets = Math.max(...data.muscle_groups.map(g => g.sets));
+            el.innerHTML = data.muscle_groups.map(g => {
+                const pct = Math.round((g.sets / maxSets) * 100);
+                return `<div style="margin-bottom:var(--sp-2)">
+                    <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:2px">
+                        <span style="color:${g.color};font-weight:600;text-transform:uppercase">${g.muscle_group}</span>
+                        <span class="m-mono" style="font-size:10px;color:var(--text-3)">${g.sets} sets · ${g.volume_kg}kg</span>
+                    </div>
+                    <div style="background:var(--surface-0);border-radius:var(--r-sm);height:8px;overflow:hidden">
+                        <div style="background:${g.color};width:${pct}%;height:100%;border-radius:var(--r-sm);transition:width 0.3s"></div>
+                    </div>
+                    <div style="font-family:var(--font-mono);font-size:9px;color:var(--text-3);margin-top:1px">${g.exercises.join(' · ')}</div>
+                </div>`;
+            }).join('');
         }
 
         // --- PRs ---
@@ -198,6 +236,7 @@
         }
 
         loadAll();
+        loadVolume();
         loadPRs();
     </script>
 </body>

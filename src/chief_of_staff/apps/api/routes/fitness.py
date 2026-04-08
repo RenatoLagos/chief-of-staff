@@ -242,6 +242,53 @@ async def health_trend(request: Request, metric_type: str = "weight", limit: int
     return points
 
 
+@router.get("/volume/weekly")
+async def weekly_volume(request: Request) -> dict:
+    """Weekly training volume broken down by muscle group."""
+    from chief_of_staff.domain.services.muscle_groups import classify_muscle_group, MUSCLE_GROUP_COLORS
+
+    now = datetime.now(UTC)
+    week_ago = now - timedelta(days=7)
+
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    async with uow:
+        rows = (await uow._session.execute(
+            select(ExerciseSetRow)
+            .join(WorkoutRow, WorkoutRow.id == ExerciseSetRow.workout_id)
+            .where(WorkoutRow.created_at >= week_ago)
+        )).scalars().all()
+
+    # Aggregate: sets and volume per muscle group
+    groups: dict[str, dict] = {}
+    for r in rows:
+        mg = classify_muscle_group(r.exercise_name)
+        if mg not in groups:
+            groups[mg] = {"sets": 0, "volume_kg": 0.0, "exercises": set()}
+        groups[mg]["sets"] += 1
+        groups[mg]["volume_kg"] += float(r.weight_kg or 0) * (r.reps or 0)
+        groups[mg]["exercises"].add(r.exercise_name)
+
+    result = []
+    for mg, data in sorted(groups.items(), key=lambda x: x[1]["sets"], reverse=True):
+        result.append({
+            "muscle_group": mg,
+            "sets": data["sets"],
+            "volume_kg": round(data["volume_kg"], 1),
+            "exercises": sorted(data["exercises"]),
+            "color": MUSCLE_GROUP_COLORS.get(mg, "#666"),
+        })
+
+    total_sets = sum(g["sets"] for g in result)
+    total_volume = sum(g["volume_kg"] for g in result)
+
+    return {
+        "period": "last_7_days",
+        "total_sets": total_sets,
+        "total_volume_kg": round(total_volume, 1),
+        "muscle_groups": result,
+    }
+
+
 # --- Health Metrics ---
 
 @router.post("/health", response_model=HealthMetricOut)
