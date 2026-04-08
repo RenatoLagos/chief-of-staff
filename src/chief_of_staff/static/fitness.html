@@ -9,7 +9,6 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="/marathon-tokens.css">
     <link rel="stylesheet" href="/marathon-components.css">
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
     <style>
         body { padding-bottom: 40px; }
         .fit-workout { border-left: 2px solid var(--accent-green); }
@@ -30,17 +29,6 @@
     </nav>
 
     <div class="m-grid m-grid-auto" id="overview" style="padding-top: var(--sp-3);"></div>
-
-    <!-- MOD::WEIGHT TREND -->
-    <div class="m-section">
-        <div class="m-section-header">
-            <span class="m-panel-id" style="color:var(--accent-lime)">MOD::WEIGHT</span>
-            <span class="m-section-title">Weight Trend</span>
-        </div>
-        <div style="padding:0 var(--sp-4)">
-            <canvas id="weightChart" height="160"></canvas>
-        </div>
-    </div>
 
     <!-- MOD::PRS -->
     <div class="m-section">
@@ -116,54 +104,6 @@
                     </div>`;
                 }).join('');
             }
-        }
-
-        // --- Weight Chart ---
-        let weightChartInstance = null;
-        async function loadWeightChart() {
-            const res = await fetch('/api/fitness/health/trend?metric_type=weight&limit=90');
-            const data = await res.json();
-            const canvas = document.getElementById('weightChart');
-            if (!data.length) {
-                canvas.parentElement.innerHTML = '<div class="m-empty">No weight data yet. Log your weight to see the trend.</div>';
-                return;
-            }
-            if (weightChartInstance) weightChartInstance.destroy();
-            weightChartInstance = new Chart(canvas, {
-                type: 'line',
-                data: {
-                    labels: data.map(d => d.date),
-                    datasets: [
-                        {
-                            label: 'Weight',
-                            data: data.map(d => d.value),
-                            borderColor: '#84cc16',
-                            backgroundColor: 'rgba(132,204,22,0.1)',
-                            borderWidth: 2,
-                            pointRadius: 3,
-                            tension: 0.1,
-                            fill: true,
-                        },
-                        {
-                            label: '7d avg',
-                            data: data.map(d => d.avg_7d),
-                            borderColor: '#f59e0b',
-                            borderWidth: 1.5,
-                            borderDash: [4, 4],
-                            pointRadius: 0,
-                            tension: 0.3,
-                        }
-                    ],
-                },
-                options: {
-                    responsive: true,
-                    plugins: { legend: { labels: { color: '#a0a0a0', font: { size: 10 } } } },
-                    scales: {
-                        x: { ticks: { color: '#666', font: { size: 9 }, maxTicksLimit: 8 }, grid: { color: 'rgba(255,255,255,0.05)' } },
-                        y: { ticks: { color: '#a0a0a0', font: { size: 10 } }, grid: { color: 'rgba(255,255,255,0.05)' } },
-                    },
-                },
-            });
         }
 
         // --- PRs ---
@@ -258,7 +198,6 @@
         }
 
         loadAll();
-        loadWeightChart();
         loadPRs();
     </script>
 </body>
