@@ -413,12 +413,16 @@
                     showIdeaDraft(data.title, data.description);
                     return;
                 }
-                if (data.type === 'idea_confirmed') {
+                if (data.type === 'idea_confirmed' || data.type === 'draft_confirmed') {
                     removeIdeaDraft();
                     return;
                 }
-                if (data.type === 'idea_discarded') {
+                if (data.type === 'idea_discarded' || data.type === 'draft_discarded') {
                     removeIdeaDraft();
+                    return;
+                }
+                if (data.type === 'workout_draft') {
+                    showWorkoutDraft(data.activity, data.details, data.duration_minutes);
                     return;
                 }
 
@@ -530,9 +534,9 @@
 
         let pendingIdeaDraft = null;
 
-        function confirmIdea() {
-            if (pendingIdeaDraft) {
-                // Save via REST endpoint
+        function confirmDraft() {
+            if (pendingIdeaDraft && pendingIdeaDraft.type === 'idea_rest') {
+                // Save via REST endpoint (from audio flow)
                 fetch('/api/ideas', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
@@ -545,17 +549,41 @@
                     pendingIdeaDraft = null;
                 });
             } else if (ws && ws.readyState === WebSocket.OPEN) {
-                ws.send(JSON.stringify({ type: 'confirm_idea', voice_mode: voiceMode }));
+                ws.send(JSON.stringify({ type: 'confirm_draft', voice_mode: voiceMode }));
+            }
+            pendingIdeaDraft = null;
+            removeIdeaDraft();
+        }
+
+        function discardDraft() {
+            pendingIdeaDraft = null;
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ type: 'reject_draft' }));
             }
             removeIdeaDraft();
         }
 
-        function discardIdea() {
-            pendingIdeaDraft = null;
-            if (ws && ws.readyState === WebSocket.OPEN) {
-                ws.send(JSON.stringify({ type: 'reject_idea' }));
-            }
+        // Legacy compat
+        function confirmIdea() { confirmDraft(); }
+        function discardIdea() { discardDraft(); }
+
+        function showWorkoutDraft(activity, details, duration) {
             removeIdeaDraft();
+            pendingIdeaDraft = { type: 'workout' };
+            const card = document.createElement('div');
+            card.id = 'ideaDraftCard';
+            card.style.cssText = 'background:var(--surface-1);border:1px solid var(--accent-green);border-radius:var(--r-md);padding:var(--sp-3) var(--sp-4);margin:var(--sp-2) var(--sp-4);animation:m-fadeIn var(--dur-med) var(--ease-sharp)';
+            const durText = duration ? `${duration} min` : '';
+            card.innerHTML = `
+                <div style="font-family:var(--font-mono);font-size:10px;color:var(--accent-green);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:var(--sp-2)">Workout Draft — Confirm or add more details</div>
+                <div style="font-family:var(--font-display);font-size:16px;font-weight:600;color:var(--text-0);margin-bottom:var(--sp-1)">${escHtml(activity)} ${durText ? '<span style="font-size:12px;color:var(--text-3)">' + durText + '</span>' : ''}</div>
+                <div style="font-size:13px;color:var(--text-2);line-height:1.4;margin-bottom:var(--sp-3);white-space:pre-wrap">${escHtml(details || 'No details yet — tell me what exercises you did')}</div>
+                <div style="display:flex;gap:var(--sp-2)">
+                    <button class="m-btn m-btn-primary" onclick="confirmDraft()" style="font-size:12px">Confirm</button>
+                    <button class="m-btn" onclick="discardDraft()" style="font-size:12px">Discard</button>
+                </div>
+            `;
+            messagesEl.parentNode.insertBefore(card, messagesEl.nextSibling);
         }
 
         function escHtml(s) {
@@ -791,6 +819,9 @@
 
                 if (data.idea_draft) {
                     showIdeaDraft(data.idea_draft.title, data.idea_draft.description);
+                }
+                if (data.workout_draft) {
+                    showWorkoutDraft(data.workout_draft.activity, data.workout_draft.details, data.workout_draft.duration_minutes);
                 }
 
                 if (data.audio) {

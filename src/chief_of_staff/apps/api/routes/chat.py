@@ -48,7 +48,7 @@ async def chat_ws(websocket: WebSocket) -> None:
     history = ConversationHistory(max_turns=20)
     conv_id = None
     is_first_message = True
-    pending_idea: dict | None = None  # {title, description, user_text, event_id, intent}
+    pending_draft: dict | None = None  # {type: "idea"|"workout", ...fields, user_text, event_id, intent}
 
     logger.info("ws_connected", client=websocket.client)
 
@@ -58,42 +58,55 @@ async def chat_ws(websocket: WebSocket) -> None:
             data = json.loads(raw)
             msg_type = data.get("type", "text")
 
-            # --- Idea confirmation flow ---
-            if msg_type == "confirm_idea" and pending_idea:
-                draft = pending_idea
-                pending_idea = None
-                # Save the confirmed idea
+            # --- Draft confirmation flow (ideas, workouts) ---
+            if msg_type == "confirm_draft" and pending_draft:
+                draft = pending_draft
+                pending_draft = None
+                from dataclasses import replace as dc_replace
                 memory_uow = SQLAlchemyUnitOfWork(session_factory)
                 mem_svc = MemoryService(uow=memory_uow, embeddings=embeddings)
-                confirmed_intent = draft["intent"]
-                # Override extracted with confirmed title/description
-                from dataclasses import replace
-                final_intent = replace(confirmed_intent, extracted={
-                    "title": draft["title"],
-                    "description": draft["description"],
-                })
-                note = await mem_svc.store(
-                    text=draft["user_text"],
-                    intent=final_intent,
-                    source_message_id=draft.get("event_id"),
-                )
-                # Process specialist + entities
-                specialist_uow = SQLAlchemyUnitOfWork(session_factory)
-                specialist = SpecialistService(uow=specialist_uow)
-                await specialist.process(note, final_intent)
-                await websocket.send_text(json.dumps({
-                    "type": "idea_confirmed",
-                    "title": draft["title"],
-                    "description": draft["description"],
-                }))
+                if draft["type"] == "idea":
+                    final_intent = dc_replace(draft["intent"], extracted={
+                        "title": draft["title"],
+                        "description": draft["description"],
+                    })
+                    note = await mem_svc.store(text=draft["user_text"], intent=final_intent, source_message_id=draft.get("event_id"))
+                    specialist_uow = SQLAlchemyUnitOfWork(session_factory)
+                    specialist = SpecialistService(uow=specialist_uow)
+                    await specialist.process(note, final_intent)
+                    label = draft["title"]
+                elif draft["type"] == "workout":
+                    final_intent = dc_replace(draft["intent"], extracted={
+                        "activity": draft["activity"],
+                        "details": draft["details"],
+                        "duration_minutes": draft.get("duration_minutes"),
+                    })
+                    note = await mem_svc.store(text=draft["details"], intent=final_intent, source_message_id=draft.get("event_id"))
+                    specialist_uow = SQLAlchemyUnitOfWork(session_factory)
+                    specialist = SpecialistService(uow=specialist_uow)
+                    await specialist.process(note, final_intent)
+                    label = draft["activity"]
+                else:
+                    label = "item"
+                await websocket.send_text(json.dumps({"type": "draft_confirmed", "draft_type": draft["type"]}))
                 voice_mode = data.get("voice_mode", True)
-                await _send_reply(websocket, tts, f"Saved: {draft['title']}", draft.get("event_id_hex", ""), voice_mode=voice_mode)
-                logger.info("idea_confirmed", title=draft["title"])
+                await _send_reply(websocket, tts, f"Saved: {label}", draft.get("event_id_hex", ""), voice_mode=voice_mode)
+                logger.info("draft_confirmed", draft_type=draft["type"], label=label)
                 continue
 
+            if msg_type == "reject_draft":
+                pending_draft = None
+                await websocket.send_text(json.dumps({"type": "draft_discarded"}))
+                continue
+
+            # Legacy compat
+            if msg_type == "confirm_idea" and pending_draft:
+                data["type"] = "confirm_draft"
+                # re-process handled above on next iteration — but just handle inline
+                pass
             if msg_type == "reject_idea":
-                pending_idea = None
-                await websocket.send_text(json.dumps({"type": "idea_discarded"}))
+                pending_draft = None
+                await websocket.send_text(json.dumps({"type": "draft_discarded"}))
                 continue
 
             # Handle conversation management messages
@@ -214,21 +227,52 @@ async def chat_ws(websocket: WebSocket) -> None:
                 # --- Act on intent ---
 
                 if intent.action == Action.STORE and intent.category == Category.IDEA:
-                    # Ideas: show draft for confirmation, don't save
+                    # Ideas: show draft for confirmation
                     extracted = intent.extracted or {}
                     draft_title = (extracted.get("title") or "").strip() or user_text[:80]
                     draft_desc = (extracted.get("description") or "").strip() or user_text
-                    if pending_idea:
-                        draft_title = draft_title or pending_idea["title"]
-                        draft_desc = draft_desc or pending_idea["description"]
+                    if pending_draft and pending_draft["type"] == "idea":
+                        draft_title = draft_title or pending_draft["title"]
+                        draft_desc = draft_desc or pending_draft["description"]
 
-                    pending_idea = {
-                        "title": draft_title, "description": draft_desc,
+                    pending_draft = {
+                        "type": "idea", "title": draft_title, "description": draft_desc,
                         "user_text": user_text, "event_id": event.id,
                         "event_id_hex": event_id_hex, "intent": intent,
                     }
                     await websocket.send_text(json.dumps({
                         "type": "idea_draft", "title": draft_title, "description": draft_desc,
+                    }))
+                    uow3 = SQLAlchemyUnitOfWork(session_factory)
+                    async with uow3:
+                        await uow3.events.update_status(event.id, EventStatus.PROCESSED)
+                        await uow3.commit()
+
+                elif intent.action == Action.STORE and intent.category == Category.WORKOUT:
+                    # Workouts: show draft for confirmation, accumulate details
+                    extracted = intent.extracted or {}
+                    activity = (extracted.get("activity") or "").strip() or "Workout"
+                    details = (extracted.get("details") or "").strip() or user_text
+                    duration = extracted.get("duration_minutes")
+
+                    # Accumulate: if there's already a pending workout, append details
+                    if pending_draft and pending_draft["type"] == "workout":
+                        prev_details = pending_draft["details"]
+                        details = f"{prev_details}\n{details}" if prev_details else details
+                        activity = pending_draft.get("activity") or activity
+                        duration = duration or pending_draft.get("duration_minutes")
+
+                    pending_draft = {
+                        "type": "workout", "activity": activity, "details": details,
+                        "duration_minutes": duration,
+                        "user_text": user_text, "event_id": event.id,
+                        "event_id_hex": event_id_hex, "intent": intent,
+                    }
+                    await websocket.send_text(json.dumps({
+                        "type": "workout_draft",
+                        "activity": activity,
+                        "details": details,
+                        "duration_minutes": duration,
                     }))
                     uow3 = SQLAlchemyUnitOfWork(session_factory)
                     async with uow3:
@@ -398,13 +442,25 @@ async def upload_audio(request: Request, file: UploadFile, conversation_id: str 
     response_text = result.response_text
     agent_meta = None
     idea_draft = None
+    workout_draft = None
 
     if intent.action == Action.STORE and intent.category == Category.IDEA:
-        # Ideas: return draft for confirmation, don't save
         extracted = intent.extracted or {}
         idea_draft = {
             "title": (extracted.get("title") or "").strip() or user_text[:80],
             "description": (extracted.get("description") or "").strip() or user_text,
+        }
+        uow3 = SQLAlchemyUnitOfWork(session_factory)
+        async with uow3:
+            await uow3.events.update_status(event.id, EventStatus.PROCESSED)
+            await uow3.commit()
+
+    elif intent.action == Action.STORE and intent.category == Category.WORKOUT:
+        extracted = intent.extracted or {}
+        workout_draft = {
+            "activity": (extracted.get("activity") or "").strip() or "Workout",
+            "details": (extracted.get("details") or "").strip() or user_text,
+            "duration_minutes": extracted.get("duration_minutes"),
         }
         uow3 = SQLAlchemyUnitOfWork(session_factory)
         async with uow3:
@@ -484,6 +540,8 @@ async def upload_audio(request: Request, file: UploadFile, conversation_id: str 
     }
     if idea_draft:
         resp["idea_draft"] = idea_draft
+    if workout_draft:
+        resp["workout_draft"] = workout_draft
     return resp
 
 
