@@ -425,6 +425,14 @@
                     showWorkoutDraft(data.activity, data.details, data.duration_minutes);
                     return;
                 }
+                if (data.type === 'task_draft') {
+                    showTaskDraft(data.title, data.due_date, data.priority);
+                    return;
+                }
+                if (data.type === 'feature_draft') {
+                    showFeatureDraft(data.project_name, data.feature_title, data.feature_body);
+                    return;
+                }
 
                 // TTS streaming: collect chunks and play when done
                 if (data.type === 'audio_chunk') {
@@ -578,6 +586,44 @@
                 <div style="font-family:var(--font-mono);font-size:10px;color:var(--accent-green);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:var(--sp-2)">Workout Draft — Confirm or add more details</div>
                 <div style="font-family:var(--font-display);font-size:16px;font-weight:600;color:var(--text-0);margin-bottom:var(--sp-1)">${escHtml(activity)} ${durText ? '<span style="font-size:12px;color:var(--text-3)">' + durText + '</span>' : ''}</div>
                 <div style="font-size:13px;color:var(--text-2);line-height:1.4;margin-bottom:var(--sp-3);white-space:pre-wrap">${escHtml(details || 'No details yet — tell me what exercises you did')}</div>
+                <div style="display:flex;gap:var(--sp-2)">
+                    <button class="m-btn m-btn-primary" onclick="confirmDraft()" style="font-size:12px">Confirm</button>
+                    <button class="m-btn" onclick="discardDraft()" style="font-size:12px">Discard</button>
+                </div>
+            `;
+            messagesEl.parentNode.insertBefore(card, messagesEl.nextSibling);
+        }
+
+        function showTaskDraft(title, dueDate, priority) {
+            removeIdeaDraft();
+            pendingIdeaDraft = { type: 'task' };
+            const card = document.createElement('div');
+            card.id = 'ideaDraftCard';
+            card.style.cssText = 'background:var(--surface-1);border:1px solid var(--accent-orange);border-radius:var(--r-md);padding:var(--sp-3) var(--sp-4);margin:var(--sp-2) var(--sp-4);animation:m-fadeIn var(--dur-med) var(--ease-sharp)';
+            const meta = [dueDate || 'no date', priority].filter(Boolean).join(' · ');
+            card.innerHTML = `
+                <div style="font-family:var(--font-mono);font-size:10px;color:var(--accent-orange);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:var(--sp-2)">Task Draft — Confirm or edit</div>
+                <div style="font-family:var(--font-display);font-size:16px;font-weight:600;color:var(--text-0);margin-bottom:var(--sp-1)">${escHtml(title)}</div>
+                <div style="font-family:var(--font-mono);font-size:11px;color:var(--text-3);margin-bottom:var(--sp-3)">${meta}</div>
+                <div style="display:flex;gap:var(--sp-2)">
+                    <button class="m-btn m-btn-primary" onclick="confirmDraft()" style="font-size:12px">Confirm</button>
+                    <button class="m-btn" onclick="discardDraft()" style="font-size:12px">Discard</button>
+                </div>
+            `;
+            messagesEl.parentNode.insertBefore(card, messagesEl.nextSibling);
+        }
+
+        function showFeatureDraft(projectName, featureTitle, featureBody) {
+            removeIdeaDraft();
+            pendingIdeaDraft = { type: 'project_feature' };
+            const card = document.createElement('div');
+            card.id = 'ideaDraftCard';
+            card.style.cssText = 'background:var(--surface-1);border:1px solid var(--accent-lime);border-radius:var(--r-md);padding:var(--sp-3) var(--sp-4);margin:var(--sp-2) var(--sp-4);animation:m-fadeIn var(--dur-med) var(--ease-sharp)';
+            card.innerHTML = `
+                <div style="font-family:var(--font-mono);font-size:10px;color:var(--accent-lime);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:var(--sp-2)">Feature Draft — Confirm or edit</div>
+                <div style="font-family:var(--font-mono);font-size:11px;color:var(--text-3);margin-bottom:var(--sp-1)">Project: ${escHtml(projectName)}</div>
+                <div style="font-family:var(--font-display);font-size:16px;font-weight:600;color:var(--text-0);margin-bottom:var(--sp-1)">${escHtml(featureTitle)}</div>
+                ${featureBody ? `<div style="font-size:13px;color:var(--text-2);line-height:1.4;margin-bottom:var(--sp-3)">${escHtml(featureBody)}</div>` : ''}
                 <div style="display:flex;gap:var(--sp-2)">
                     <button class="m-btn m-btn-primary" onclick="confirmDraft()" style="font-size:12px">Confirm</button>
                     <button class="m-btn" onclick="discardDraft()" style="font-size:12px">Discard</button>

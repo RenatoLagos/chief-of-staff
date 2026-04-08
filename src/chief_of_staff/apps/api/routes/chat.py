@@ -86,6 +86,44 @@ async def chat_ws(websocket: WebSocket) -> None:
                     specialist = SpecialistService(uow=specialist_uow)
                     await specialist.process(note, final_intent)
                     label = draft["activity"]
+                elif draft["type"] == "task":
+                    final_intent = dc_replace(draft["intent"], extracted={
+                        "title": draft["title"],
+                        "due_date": draft.get("due_date"),
+                        "priority": draft.get("priority", "normal"),
+                    })
+                    note = await mem_svc.store(text=draft["user_text"], intent=final_intent, source_message_id=draft.get("event_id"))
+                    specialist_uow = SQLAlchemyUnitOfWork(session_factory)
+                    specialist = SpecialistService(uow=specialist_uow)
+                    await specialist.process(note, final_intent)
+                    label = draft["title"]
+                elif draft["type"] == "project_feature":
+                    # Find project by name, create feature
+                    from sqlalchemy import select as sa_sel
+                    from chief_of_staff.infra.database.orm import ProjectRow, NoteRow
+                    feat_uow = SQLAlchemyUnitOfWork(session_factory)
+                    async with feat_uow:
+                        project = (await feat_uow._session.execute(
+                            sa_sel(ProjectRow).where(
+                                ProjectRow.project_name.ilike(f"%{draft['project_name']}%"),
+                                ProjectRow.project_status != "deleted",
+                            ).limit(1)
+                        )).scalar_one_or_none()
+                        if project:
+                            from chief_of_staff.domain.models.base import new_id
+                            note_id = new_id()
+                            feat_uow._session.add(NoteRow(
+                                id=note_id,
+                                title=draft["feature_title"],
+                                body=draft.get("feature_body") or draft["feature_title"],
+                                note_type="reference",
+                                status="active",
+                                source_message_id=project.note_id,
+                            ))
+                            await feat_uow.commit()
+                            label = f"{draft['feature_title']} → {project.project_name}"
+                        else:
+                            label = f"{draft['feature_title']} (project not found)"
                 else:
                     label = "item"
                 await websocket.send_text(json.dumps({"type": "draft_confirmed", "draft_type": draft["type"]}))
@@ -279,8 +317,67 @@ async def chat_ws(websocket: WebSocket) -> None:
                         await uow3.events.update_status(event.id, EventStatus.PROCESSED)
                         await uow3.commit()
 
+                elif intent.action == Action.STORE and intent.category == Category.TASK:
+                    # Tasks: show draft for confirmation
+                    extracted = intent.extracted or {}
+                    task_title = (extracted.get("title") or "").strip() or user_text[:80]
+                    task_due = extracted.get("due_date")
+                    task_priority = extracted.get("priority", "normal")
+                    pending_draft = {
+                        "type": "task", "title": task_title,
+                        "due_date": task_due, "priority": task_priority,
+                        "user_text": user_text, "event_id": event.id,
+                        "event_id_hex": event_id_hex, "intent": intent,
+                    }
+                    await websocket.send_text(json.dumps({
+                        "type": "task_draft", "title": task_title,
+                        "due_date": task_due, "priority": task_priority,
+                    }))
+                    uow3 = SQLAlchemyUnitOfWork(session_factory)
+                    async with uow3:
+                        await uow3.events.update_status(event.id, EventStatus.PROCESSED)
+                        await uow3.commit()
+
+                elif intent.action == Action.STORE and intent.category == Category.PROJECT:
+                    # Project features: show draft for confirmation
+                    extracted = intent.extracted or {}
+                    feature_title = (extracted.get("feature_title") or "").strip()
+                    if feature_title:
+                        project_name = (extracted.get("project_name") or "").strip()
+                        feature_body = (extracted.get("feature_body") or "").strip()
+                        pending_draft = {
+                            "type": "project_feature",
+                            "project_name": project_name,
+                            "feature_title": feature_title,
+                            "feature_body": feature_body,
+                            "user_text": user_text, "event_id": event.id,
+                            "event_id_hex": event_id_hex, "intent": intent,
+                        }
+                        await websocket.send_text(json.dumps({
+                            "type": "feature_draft",
+                            "project_name": project_name,
+                            "feature_title": feature_title,
+                            "feature_body": feature_body,
+                        }))
+                        uow3 = SQLAlchemyUnitOfWork(session_factory)
+                        async with uow3:
+                            await uow3.events.update_status(event.id, EventStatus.PROCESSED)
+                            await uow3.commit()
+                    else:
+                        # Regular project update — save immediately
+                        memory_uow = SQLAlchemyUnitOfWork(session_factory)
+                        mem_svc = MemoryService(uow=memory_uow, embeddings=embeddings)
+                        note = await mem_svc.store(text=user_text, intent=intent, source_message_id=event.id)
+                        specialist_uow = SQLAlchemyUnitOfWork(session_factory)
+                        specialist = SpecialistService(uow=specialist_uow)
+                        await specialist.process(note, intent)
+                        uow3 = SQLAlchemyUnitOfWork(session_factory)
+                        async with uow3:
+                            await uow3.events.update_status(event.id, EventStatus.PROCESSED)
+                            await uow3.commit()
+
                 elif intent.action == Action.STORE:
-                    # Non-idea stores: save immediately
+                    # Other stores: save immediately
                     memory_uow = SQLAlchemyUnitOfWork(session_factory)
                     mem_svc = MemoryService(uow=memory_uow, embeddings=embeddings)
                     note = await mem_svc.store(text=user_text, intent=intent, source_message_id=event.id)
