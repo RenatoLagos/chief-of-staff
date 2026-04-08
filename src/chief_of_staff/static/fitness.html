@@ -87,12 +87,18 @@
                     const date = new Date(w.created_at).toLocaleDateString('en', {month:'short', day:'numeric'});
                     const stats = [w.duration_minutes ? w.duration_minutes + ' min' : '', w.distance_km ? w.distance_km + ' km' : ''].filter(Boolean).join(' · ');
                     return `<div class="m-panel fit-workout" style="margin-bottom:var(--sp-2)">
-                        <div class="fit-top"><span style="font-size:13px;font-weight:600">${escHtml(w.activity)}</span><span class="m-mono m-dim" style="font-size:10px">${date}</span></div>
+                        <div class="fit-top"><span style="font-size:13px;font-weight:600">${escHtml(w.activity)}</span><span style="display:flex;align-items:center;gap:var(--sp-2)"><span class="m-mono m-dim" style="font-size:10px">${date}</span><button onclick="deleteWorkout('${w.id}')" style="background:none;border:none;color:var(--text-3);cursor:pointer;font-size:12px;padding:0">✕</button></span></div>
                         ${stats ? `<div class="m-mono" style="font-size:11px;color:var(--text-2);margin-top:2px">${stats}</div>` : ''}
                         ${w.details ? `<div class="m-mono" style="font-size:11px;color:var(--text-3);margin-top:2px">${escHtml(w.details)}</div>` : ''}
                     </div>`;
                 }).join('');
             }
+        }
+
+        async function deleteWorkout(id) {
+            if (!confirm('Delete this workout?')) return;
+            await fetch(`/api/fitness/workouts/${id}`, { method: 'DELETE' });
+            loadAll();
         }
 
         loadAll();

@@ -81,6 +81,16 @@ async def list_workouts(request: Request, limit: int = 30) -> list[WorkoutOut]:
     ]
 
 
+@router.delete("/workouts/{workout_id}")
+async def delete_workout(request: Request, workout_id: UUID) -> dict:
+    from sqlalchemy import delete as sa_delete
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    async with uow:
+        await uow._session.execute(sa_delete(WorkoutRow).where(WorkoutRow.id == workout_id))
+        await uow.commit()
+    return {"status": "deleted", "id": str(workout_id)}
+
+
 # --- Health Metrics ---
 
 @router.post("/health", response_model=HealthMetricOut)
