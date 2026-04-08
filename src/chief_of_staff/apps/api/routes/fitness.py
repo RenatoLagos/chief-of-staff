@@ -115,6 +115,133 @@ async def get_workout_sets(request: Request, workout_id: UUID) -> list[dict]:
     ]
 
 
+# --- Exercise PRs & History ---
+
+@router.get("/exercises")
+async def list_exercises(request: Request) -> list[dict]:
+    """List all unique exercises with PR stats."""
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    async with uow:
+        rows = (await uow._session.execute(
+            select(
+                ExerciseSetRow.exercise_name,
+                func.max(ExerciseSetRow.weight_kg).label("max_weight"),
+                func.max(ExerciseSetRow.reps).label("max_reps"),
+                func.count(ExerciseSetRow.id).label("total_sets"),
+            )
+            .where(ExerciseSetRow.weight_kg.isnot(None))
+            .group_by(ExerciseSetRow.exercise_name)
+            .order_by(func.count(ExerciseSetRow.id).desc())
+        )).all()
+
+    results = []
+    for r in rows:
+        max_w = float(r.max_weight) if r.max_weight else 0
+        max_r = r.max_reps or 0
+        # Epley formula: estimated 1RM = weight × (1 + reps/30)
+        est_1rm = round(max_w * (1 + max_r / 30), 1) if max_w and max_r else None
+        results.append({
+            "exercise_name": r.exercise_name,
+            "max_weight_kg": max_w,
+            "max_reps": max_r,
+            "estimated_1rm": est_1rm,
+            "total_sets": r.total_sets,
+        })
+    return results
+
+
+@router.get("/exercises/{exercise_name}/history")
+async def exercise_history(request: Request, exercise_name: str, limit: int = 10) -> dict:
+    """Get history for an exercise: last sessions + PRs."""
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    async with uow:
+        # All sets for this exercise, grouped by workout, most recent first
+        rows = (await uow._session.execute(
+            select(ExerciseSetRow, WorkoutRow.created_at.label("workout_date"))
+            .join(WorkoutRow, WorkoutRow.id == ExerciseSetRow.workout_id)
+            .where(ExerciseSetRow.exercise_name.ilike(f"%{exercise_name}%"))
+            .order_by(WorkoutRow.created_at.desc(), ExerciseSetRow.set_number)
+            .limit(100)
+        )).all()
+
+    # Group by workout date
+    sessions: list[dict] = []
+    current_date = None
+    current_sets: list[dict] = []
+    pr_weight = 0.0
+    pr_reps = 0
+    pr_volume = 0.0
+
+    for es_row, workout_date in rows:
+        w_date_str = workout_date.strftime("%Y-%m-%d")
+        weight = float(es_row.weight_kg) if es_row.weight_kg else 0
+        reps = es_row.reps or 0
+
+        if weight > pr_weight:
+            pr_weight = weight
+        if reps > pr_reps:
+            pr_reps = reps
+
+        s = {
+            "set_number": es_row.set_number,
+            "reps": reps,
+            "weight_kg": weight,
+            "notes": es_row.notes,
+        }
+
+        if w_date_str != current_date:
+            if current_sets:
+                vol = sum(s["reps"] * s["weight_kg"] for s in current_sets)
+                if vol > pr_volume:
+                    pr_volume = vol
+                sessions.append({"date": current_date, "sets": current_sets, "volume": round(vol, 1)})
+            current_date = w_date_str
+            current_sets = [s]
+        else:
+            current_sets.append(s)
+
+    if current_sets:
+        vol = sum(s["reps"] * s["weight_kg"] for s in current_sets)
+        if vol > pr_volume:
+            pr_volume = vol
+        sessions.append({"date": current_date, "sets": current_sets, "volume": round(vol, 1)})
+
+    est_1rm = round(pr_weight * (1 + pr_reps / 30), 1) if pr_weight and pr_reps else None
+
+    return {
+        "exercise_name": exercise_name,
+        "prs": {
+            "max_weight_kg": pr_weight,
+            "max_reps": pr_reps,
+            "estimated_1rm": est_1rm,
+            "max_session_volume": pr_volume,
+        },
+        "sessions": sessions[:limit],
+    }
+
+
+@router.get("/health/trend")
+async def health_trend(request: Request, metric_type: str = "weight", limit: int = 90) -> list[dict]:
+    """Get health metric trend data for charts."""
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    async with uow:
+        rows = (await uow._session.execute(
+            select(HealthMetricRow)
+            .where(HealthMetricRow.metric_type == metric_type)
+            .order_by(HealthMetricRow.recorded_at.asc())
+            .limit(limit)
+        )).scalars().all()
+
+    points = [{"date": r.recorded_at.strftime("%Y-%m-%d"), "value": float(r.value)} for r in rows]
+
+    # Calculate 7-day moving average
+    for i, p in enumerate(points):
+        window = points[max(0, i - 6):i + 1]
+        p["avg_7d"] = round(sum(w["value"] for w in window) / len(window), 2)
+
+    return points
+
+
 # --- Health Metrics ---
 
 @router.post("/health", response_model=HealthMetricOut)

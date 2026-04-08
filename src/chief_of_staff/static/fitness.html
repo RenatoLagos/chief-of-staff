@@ -9,6 +9,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="/marathon-tokens.css">
     <link rel="stylesheet" href="/marathon-components.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
     <style>
         body { padding-bottom: 40px; }
         .fit-workout { border-left: 2px solid var(--accent-green); }
@@ -30,6 +31,27 @@
 
     <div class="m-grid m-grid-auto" id="overview" style="padding-top: var(--sp-3);"></div>
 
+    <!-- MOD::WEIGHT TREND -->
+    <div class="m-section">
+        <div class="m-section-header">
+            <span class="m-panel-id" style="color:var(--accent-lime)">MOD::WEIGHT</span>
+            <span class="m-section-title">Weight Trend</span>
+        </div>
+        <div style="padding:0 var(--sp-4)">
+            <canvas id="weightChart" height="160"></canvas>
+        </div>
+    </div>
+
+    <!-- MOD::PRS -->
+    <div class="m-section">
+        <div class="m-section-header">
+            <span class="m-panel-id" style="color:var(--accent-orange)">MOD::PRS</span>
+            <span class="m-section-title">Personal Records</span>
+        </div>
+        <div id="prList"></div>
+    </div>
+
+    <!-- MOD::HEALTH -->
     <div class="m-section">
         <div class="m-section-header">
             <span class="m-panel-id">MOD::HEALTH</span>
@@ -38,6 +60,7 @@
         <div id="metricList"></div>
     </div>
 
+    <!-- MOD::FITNESS -->
     <div class="m-section">
         <div class="m-section-header">
             <span class="m-panel-id">MOD::FITNESS</span>
@@ -95,6 +118,110 @@
             }
         }
 
+        // --- Weight Chart ---
+        let weightChartInstance = null;
+        async function loadWeightChart() {
+            const res = await fetch('/api/fitness/health/trend?metric_type=weight&limit=90');
+            const data = await res.json();
+            const canvas = document.getElementById('weightChart');
+            if (!data.length) {
+                canvas.parentElement.innerHTML = '<div class="m-empty">No weight data yet. Log your weight to see the trend.</div>';
+                return;
+            }
+            if (weightChartInstance) weightChartInstance.destroy();
+            weightChartInstance = new Chart(canvas, {
+                type: 'line',
+                data: {
+                    labels: data.map(d => d.date),
+                    datasets: [
+                        {
+                            label: 'Weight',
+                            data: data.map(d => d.value),
+                            borderColor: '#84cc16',
+                            backgroundColor: 'rgba(132,204,22,0.1)',
+                            borderWidth: 2,
+                            pointRadius: 3,
+                            tension: 0.1,
+                            fill: true,
+                        },
+                        {
+                            label: '7d avg',
+                            data: data.map(d => d.avg_7d),
+                            borderColor: '#f59e0b',
+                            borderWidth: 1.5,
+                            borderDash: [4, 4],
+                            pointRadius: 0,
+                            tension: 0.3,
+                        }
+                    ],
+                },
+                options: {
+                    responsive: true,
+                    plugins: { legend: { labels: { color: '#a0a0a0', font: { size: 10 } } } },
+                    scales: {
+                        x: { ticks: { color: '#666', font: { size: 9 }, maxTicksLimit: 8 }, grid: { color: 'rgba(255,255,255,0.05)' } },
+                        y: { ticks: { color: '#a0a0a0', font: { size: 10 } }, grid: { color: 'rgba(255,255,255,0.05)' } },
+                    },
+                },
+            });
+        }
+
+        // --- PRs ---
+        async function loadPRs() {
+            const res = await fetch('/api/fitness/exercises');
+            const exercises = await res.json();
+            const el = document.getElementById('prList');
+            if (!exercises.length) {
+                el.innerHTML = '<div class="m-empty">No exercises tracked yet. Log a workout with sets to see PRs.</div>';
+                return;
+            }
+            el.innerHTML = exercises.map(e => {
+                const orm = e.estimated_1rm ? `est 1RM: ${e.estimated_1rm}kg` : '';
+                return `<div class="m-panel" style="margin-bottom:var(--sp-2);border-left:2px solid var(--accent-orange);cursor:pointer" onclick="showExerciseHistory('${encodeURIComponent(e.exercise_name)}')">
+                    <div style="display:flex;justify-content:space-between;align-items:baseline">
+                        <span style="font-size:13px;font-weight:600">${escHtml(e.exercise_name)}</span>
+                        <span style="font-family:var(--font-mono);font-size:10px;color:var(--text-3)">${e.total_sets} sets</span>
+                    </div>
+                    <div style="font-family:var(--font-mono);font-size:11px;color:var(--text-2);margin-top:2px;display:flex;gap:var(--sp-3)">
+                        <span>Max: <strong style="color:var(--accent-lime)">${e.max_weight_kg}kg</strong></span>
+                        <span>Reps: <strong style="color:var(--accent-cyan)">${e.max_reps}</strong></span>
+                        ${orm ? `<span style="color:var(--accent-orange)">${orm}</span>` : ''}
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        async function showExerciseHistory(encodedName) {
+            const name = decodeURIComponent(encodedName);
+            const res = await fetch(`/api/fitness/exercises/${encodedName}/history`);
+            const data = await res.json();
+            const el = document.getElementById('prList');
+            let html = `<button class="m-btn m-btn-sm" onclick="loadPRs()" style="margin-bottom:var(--sp-2);font-size:10px">&larr; Back to all</button>`;
+            html += `<div style="font-family:var(--font-display);font-size:16px;font-weight:600;margin-bottom:var(--sp-2)">${escHtml(data.exercise_name)}</div>`;
+            // PRs
+            const pr = data.prs;
+            html += `<div style="display:flex;gap:var(--sp-4);margin-bottom:var(--sp-3);font-family:var(--font-mono);font-size:11px">
+                <span>Max weight: <strong style="color:var(--accent-lime)">${pr.max_weight_kg}kg</strong></span>
+                <span>Max reps: <strong style="color:var(--accent-cyan)">${pr.max_reps}</strong></span>
+                ${pr.estimated_1rm ? `<span>Est 1RM: <strong style="color:var(--accent-orange)">${pr.estimated_1rm}kg</strong></span>` : ''}
+                ${pr.max_session_volume ? `<span>Best vol: <strong>${pr.max_session_volume}kg</strong></span>` : ''}
+            </div>`;
+            // Sessions (Last Time)
+            for (const sess of data.sessions) {
+                html += `<div class="m-panel" style="margin-bottom:var(--sp-2);border-left:2px solid var(--accent-teal)">
+                    <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:10px;color:var(--text-3);margin-bottom:var(--sp-1)">
+                        <span>${sess.date}</span><span>vol: ${sess.volume}kg</span>
+                    </div>`;
+                for (const s of sess.sets) {
+                    const w = s.weight_kg ? `${s.weight_kg}kg` : 'BW';
+                    html += `<div style="font-family:var(--font-mono);font-size:11px;color:var(--text-2)">  #${s.set_number}: ${s.reps} × ${w}${s.notes ? ' <span style=\"color:var(--text-3)\">' + escHtml(s.notes) + '</span>' : ''}</div>`;
+                }
+                html += '</div>';
+            }
+            if (!data.sessions.length) html += '<div class="m-empty">No history yet.</div>';
+            el.innerHTML = html;
+        }
+
         async function toggleSets(workoutId) {
             const el = document.getElementById('sets-' + workoutId);
             if (el.style.display !== 'none') {
@@ -131,6 +258,8 @@
         }
 
         loadAll();
+        loadWeightChart();
+        loadPRs();
     </script>
 </body>
 </html>
