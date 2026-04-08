@@ -438,6 +438,9 @@
                 // Remove status indicator
                 removeStatus();
 
+                // Only process reply messages with actual content
+                if (!data.message) return;
+
                 // Show agent metadata if multi-agent responded
                 if (data.agent_meta) {
                     showAgentBadge(data.agent_meta);
