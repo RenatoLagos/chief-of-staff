@@ -395,7 +395,7 @@ async def chat_ws(websocket: WebSocket) -> None:
                     # Queries: use multi-agent (gpt-4o) — overrides unified response
                     try:
                         multi_agent = app.state.multi_agent
-                        agent_result = await multi_agent.run(user_text, history=None)
+                        agent_result = await multi_agent.run(user_text, history=history.to_messages())
                         response_text = agent_result.text
                         agent_meta = {
                             "agent": agent_result.agent_name,
@@ -582,7 +582,7 @@ async def upload_audio(request: Request, file: UploadFile, conversation_id: str 
         # Queries: use multi-agent (gpt-4o) — overrides unified response
         try:
             multi_agent = request.app.state.multi_agent
-            agent_result = await multi_agent.run(user_text, history=None)
+            agent_result = await multi_agent.run(user_text, history=_http_history.to_messages())
             response_text = agent_result.text
             agent_meta = {
                 "agent": agent_result.agent_name,

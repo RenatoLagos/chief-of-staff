@@ -83,6 +83,10 @@ class ConversationHistory:
             lines.append(f"{prefix}: {t['text'][:300]}")
         return "\n".join(lines)
 
+    def to_messages(self) -> list[dict[str, str]]:
+        """Export turns as OpenAI-compatible message dicts."""
+        return [{"role": t["role"], "content": t["text"]} for t in self._turns]
+
     @property
     def is_empty(self) -> bool:
         return len(self._turns) == 0

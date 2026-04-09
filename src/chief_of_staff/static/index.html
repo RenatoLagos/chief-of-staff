@@ -546,16 +546,14 @@
         function confirmDraft() {
             if (pendingIdeaDraft && pendingIdeaDraft.type === 'idea_rest') {
                 // Save via REST endpoint (from audio flow)
+                const draftTitle = pendingIdeaDraft.title;
+                const draftDesc = pendingIdeaDraft.description;
                 fetch('/api/ideas', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({
-                        title: pendingIdeaDraft.title,
-                        body: pendingIdeaDraft.description,
-                    }),
+                    body: JSON.stringify({ title: draftTitle, body: draftDesc }),
                 }).then(() => {
-                    addMessage(`Idea saved: ${pendingIdeaDraft.title}`, 'status');
-                    pendingIdeaDraft = null;
+                    addMessage(`Idea saved: ${draftTitle}`, 'status');
                 });
             } else if (ws && ws.readyState === WebSocket.OPEN) {
                 ws.send(JSON.stringify({ type: 'confirm_draft', voice_mode: voiceMode }));
@@ -869,6 +867,7 @@
 
                 if (data.idea_draft) {
                     showIdeaDraft(data.idea_draft.title, data.idea_draft.description);
+                    pendingIdeaDraft.type = 'idea_rest';
                 }
                 if (data.workout_draft) {
                     showWorkoutDraft(data.workout_draft.activity, data.workout_draft.details, data.workout_draft.duration_minutes);
