@@ -532,7 +532,8 @@
                     <button class="m-btn" onclick="discardIdea()" style="font-size:12px">Discard</button>
                 </div>
             `;
-            messagesEl.parentNode.insertBefore(card, messagesEl.nextSibling);
+            messagesEl.appendChild(card);
+            card.scrollIntoView({ behavior: 'smooth' });
         }
 
         function removeIdeaDraft() {
@@ -591,7 +592,8 @@
                     <button class="m-btn" onclick="discardDraft()" style="font-size:12px">Discard</button>
                 </div>
             `;
-            messagesEl.parentNode.insertBefore(card, messagesEl.nextSibling);
+            messagesEl.appendChild(card);
+            card.scrollIntoView({ behavior: 'smooth' });
         }
 
         function showTaskDraft(title, dueDate, priority) {
@@ -610,7 +612,8 @@
                     <button class="m-btn" onclick="discardDraft()" style="font-size:12px">Discard</button>
                 </div>
             `;
-            messagesEl.parentNode.insertBefore(card, messagesEl.nextSibling);
+            messagesEl.appendChild(card);
+            card.scrollIntoView({ behavior: 'smooth' });
         }
 
         function showFeatureDraft(projectName, featureTitle, featureBody) {
@@ -629,7 +632,8 @@
                     <button class="m-btn" onclick="discardDraft()" style="font-size:12px">Discard</button>
                 </div>
             `;
-            messagesEl.parentNode.insertBefore(card, messagesEl.nextSibling);
+            messagesEl.appendChild(card);
+            card.scrollIntoView({ behavior: 'smooth' });
         }
 
         function escHtml(s) {
