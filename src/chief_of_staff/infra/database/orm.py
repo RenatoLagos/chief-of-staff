@@ -258,6 +258,23 @@ class DebtRow(Base):
     paid_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True))
 
 
+class SubscriptionRow(Base):
+    __tablename__ = "subscriptions"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    currency: Mapped[str] = mapped_column(String(10), nullable=False, default="CLP")
+    billing_cycle: Mapped[str] = mapped_column(String(20), nullable=False, default="monthly")
+    next_billing_date: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True))
+    category: Mapped[str | None] = mapped_column(String(50))
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
 class InvestmentRow(Base):
     __tablename__ = "investments"
 
@@ -456,4 +473,14 @@ class BankTransactionRow(Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending_review")
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class FeatureFlagRow(Base):
+    __tablename__ = "feature_flags"
+
+    key: Mapped[str] = mapped_column(String(50), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )

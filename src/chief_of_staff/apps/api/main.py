@@ -14,6 +14,7 @@ from chief_of_staff.apps.api.routes.health import router as health_router
 from chief_of_staff.apps.api.routes.conversations import router as conversations_router
 from chief_of_staff.apps.api.routes.expenses import router as expenses_router
 from chief_of_staff.apps.api.routes.finance import router as finance_router
+from chief_of_staff.apps.api.routes.flags import router as flags_router
 from chief_of_staff.apps.api.routes.fitness import router as fitness_router
 from chief_of_staff.apps.api.routes.ideas import router as ideas_router
 from chief_of_staff.apps.api.routes.notes import router as notes_router
@@ -161,11 +162,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         from chief_of_staff.infra.database.orm import BankAccountRow
         from chief_of_staff.infra.database.repositories.unit_of_work import SQLAlchemyUnitOfWork
 
+        from chief_of_staff.apps.api.routes.flags import is_enabled
+
         async def auto_sync_loop():
             INTERVAL = 4 * 60 * 60  # 4 hours
             await asyncio.sleep(60)  # initial delay: let the app fully start
             while True:
                 try:
+                    if not await is_enabled(app.state.session_factory, "finance_enabled", default=True):
+                        logger.debug("auto_sync_skipped_finance_disabled")
+                        await asyncio.sleep(INTERVAL)
+                        continue
                     uow = SQLAlchemyUnitOfWork(app.state.session_factory)
                     async with uow:
                         rows = (await uow._session.execute(
@@ -257,5 +264,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(planner_router)
     app.include_router(projects_router)
     app.include_router(reviews_router)
+    app.include_router(flags_router)
     app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True), name="static")
     return app

@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+#
+# cos-capture — hands-free voice capture for Second Brain.
+#
+# Toggle script: bind it to a single global keyboard shortcut.
+#   1st press -> starts recording (PipeWire, 16kHz mono).
+#   2nd press -> stops, uploads to the running cos-serve, which transcribes,
+#                classifies and AUTO-SAVES the idea. A notification shows the result.
+#
+# Requirements (all present on Ubuntu GNOME/Wayland): pw-record, curl,
+# notify-send, python3. The API must be running locally (`cos-serve`).
+#
+# Config via env: COS_API (default http://127.0.0.1:8000).
+
+set -euo pipefail
+
+API="${COS_API:-http://127.0.0.1:8000}"
+STATE_DIR="${XDG_RUNTIME_DIR:-/tmp}/cos-capture"
+mkdir -p "$STATE_DIR"
+PIDFILE="$STATE_DIR/rec.pid"
+AUDIO="$STATE_DIR/rec.wav"
+
+notify() { notify-send -a "Second Brain" -- "$1" "${2:-}"; }
+
+# --- STOP: a recording is already in progress --------------------------------
+if [[ -f "$PIDFILE" ]] && kill -0 "$(<"$PIDFILE")" 2>/dev/null; then
+    rec_pid="$(<"$PIDFILE")"
+    kill -INT "$rec_pid" 2>/dev/null || true
+    # Give pw-record up to ~2s to flush and close the WAV file.
+    for _ in $(seq 1 20); do
+        kill -0 "$rec_pid" 2>/dev/null || break
+        sleep 0.1
+    done
+    rm -f "$PIDFILE"
+
+    if [[ ! -s "$AUDIO" ]]; then
+        notify "🎙️ Nada grabado" "El audio salió vacío."
+        exit 0
+    fi
+
+    notify "🧠 Procesando…" "Transcribiendo y guardando la idea."
+
+    resp="$(curl -sS -m 180 -F "file=@${AUDIO};type=audio/wav" "${API}/api/capture" 2>/dev/null)" || {
+        notify "❌ Sin conexión" "¿Está corriendo cos-serve en ${API}?"
+        exit 1
+    }
+
+    mapfile -t lines < <(printf '%s' "$resp" | python3 -c '
+import sys, json
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    print("⚠️ Respuesta inválida del servidor"); print(""); raise SystemExit
+if d.get("saved"):
+    print("✅ Guardado · " + (d.get("category") or "idea"))
+    print(d.get("title") or "")
+else:
+    print("⚠️ No se guardó")
+    print(d.get("error") or "error desconocido")
+')
+    notify "${lines[0]:-✅ Listo}" "${lines[1]:-}"
+    rm -f "$AUDIO"
+    exit 0
+fi
+
+# --- START: nothing recording -> begin a fresh capture -----------------------
+rm -f "$AUDIO"
+# nohup so the recorder survives this script exiting (GNOME runs us and returns).
+nohup pw-record --rate 16000 --channels 1 "$AUDIO" >/dev/null 2>&1 &
+echo $! >"$PIDFILE"
+notify "🎙️ Grabando…" "Apretá el atajo de nuevo para guardar."

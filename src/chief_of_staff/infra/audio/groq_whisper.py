@@ -36,7 +36,6 @@ class GroqWhisperTranscriber:
             data={
                 "model": self._model,
                 "response_format": "verbose_json",
-                "language": "en",
             },
         )
         resp.raise_for_status()

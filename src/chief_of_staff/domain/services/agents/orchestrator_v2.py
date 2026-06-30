@@ -51,6 +51,7 @@ class MultiAgentOrchestrator:
     ) -> None:
         self._client = AsyncOpenAI(api_key=openai_api_key)
         self._router_model = router_model
+        self._session_factory = session_factory
         self._agents: dict[str, Agent] = {
             "financial": build_financial_agent(self._client, session_factory, agent_model, finance_insights=finance_insights),
             "productivity": build_productivity_agent(self._client, session_factory, agent_model),
@@ -77,6 +78,12 @@ class MultiAgentOrchestrator:
             agent = parsed.get("agent", "strategy")
             logger.info("router_decision", agent=agent, reason=parsed.get("reason", ""))
             if agent in self._agents:
+                # Gate: if finance is disabled, redirect financial → strategy
+                if agent == "financial":
+                    from chief_of_staff.apps.api.routes.flags import is_enabled
+                    if not await is_enabled(self._session_factory, "finance_enabled", default=True):
+                        logger.info("router_finance_disabled_fallback", original=agent)
+                        return "strategy"
                 return agent
         except Exception:
             logger.exception("router_failed")

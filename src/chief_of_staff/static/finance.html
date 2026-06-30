@@ -47,6 +47,19 @@
         </div>
     </nav>
 
+    <!-- MOD::TOGGLE — Finance module on/off -->
+    <div class="m-section" style="display:flex;align-items:center;gap:var(--sp-3);padding:var(--sp-3) var(--sp-4);border:1px solid var(--line-subtle);border-radius:var(--r-md);margin:var(--sp-3) var(--sp-4)">
+        <div style="flex:1">
+            <div style="font-family:var(--font-mono);font-size:10px;color:var(--text-3);letter-spacing:0.08em">MOD::FINANCE</div>
+            <div id="financeStatusLabel" style="font-family:var(--font-display);font-size:14px;font-weight:600;margin-top:2px">—</div>
+            <div id="financeStatusHint" style="font-size:11px;color:var(--text-3);margin-top:2px"></div>
+        </div>
+        <button id="financeToggleBtn" class="m-btn" onclick="toggleFinance()" style="font-size:12px">—</button>
+    </div>
+
+    <!-- Wraps everything that gets dimmed when disabled -->
+    <div id="financeContent">
+
     <!-- MOD::MONTH FILTER -->
     <div style="display:flex;align-items:center;justify-content:center;gap:var(--sp-3);padding:var(--sp-3) var(--sp-4)">
         <button class="m-btn m-btn-sm" onclick="prevMonth()">◂</button>
@@ -118,6 +131,16 @@
         <div id="debtList"></div>
     </div>
 
+    <!-- MOD::SUBSCRIPTIONS -->
+    <div class="m-section">
+        <div class="m-section-header">
+            <span class="m-panel-id">MOD::SUBSCRIPTIONS</span>
+            <h2 class="m-section-title">Subscriptions</h2>
+            <button class="m-btn m-btn-sm" style="margin-left:auto" onclick="showAddSubscription()">+ Add</button>
+        </div>
+        <div id="subscriptionList"></div>
+    </div>
+
     <!-- MOD::INVESTMENTS -->
     <div class="m-section">
         <div class="m-section-header">
@@ -128,6 +151,7 @@
         <div id="investmentList"></div>
     </div>
 
+    </div> <!-- /financeContent -->
 
     <!-- Modal -->
     <div class="m-modal-overlay" id="modal">
@@ -139,6 +163,62 @@
         document.getElementById('modal').addEventListener('click', e => { if (e.target === e.currentTarget) closeModal(); });
         function escHtml(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
         const fmt = (n) => n.toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+        // --- Finance module toggle ---
+        let _financeEnabled = true;
+
+        function applyFinanceState(enabled) {
+            _financeEnabled = enabled;
+            const content = document.getElementById('financeContent');
+            const label = document.getElementById('financeStatusLabel');
+            const hint = document.getElementById('financeStatusHint');
+            const btn = document.getElementById('financeToggleBtn');
+            if (enabled) {
+                content.style.opacity = '1';
+                content.style.pointerEvents = 'auto';
+                label.textContent = 'ENABLED';
+                label.style.color = 'var(--accent-green)';
+                hint.textContent = 'Bank auto-sync, finance agent, and all CRUD endpoints active.';
+                btn.textContent = 'Disable';
+                btn.classList.add('m-btn-danger');
+                btn.classList.remove('m-btn-primary');
+            } else {
+                content.style.opacity = '0.35';
+                content.style.pointerEvents = 'none';
+                label.textContent = 'DISABLED';
+                label.style.color = 'var(--accent-orange)';
+                hint.textContent = 'Auto-sync paused, finance agent rerouted, no background work.';
+                btn.textContent = 'Enable';
+                btn.classList.add('m-btn-primary');
+                btn.classList.remove('m-btn-danger');
+            }
+        }
+
+        async function loadFinanceFlag() {
+            try {
+                const res = await fetch('/api/flags/finance_enabled');
+                const data = await res.json();
+                applyFinanceState(!!data.enabled);
+                return data.enabled;
+            } catch (e) {
+                applyFinanceState(true); // default ON if endpoint unreachable
+                return true;
+            }
+        }
+
+        async function toggleFinance() {
+            const target = !_financeEnabled;
+            await fetch('/api/flags/finance_enabled', {
+                method: 'PATCH',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ enabled: target }),
+            });
+            applyFinanceState(target);
+            if (target) {
+                // Re-fetch all data when re-enabling
+                loadOverview(); loadDebts(); loadSubscriptions(); loadInvestments(); loadBankAccounts();
+            }
+        }
 
         // --- Payment reminders ---
         async function loadReminders() {
@@ -337,7 +417,8 @@
                 <div class="m-stat"><div class="m-stat-value m-red">$${fmt(d.total_expenses)}</div><div class="m-stat-label">Total Expenses</div></div>
                 <div class="m-stat"><div class="m-stat-value ${d.net_cashflow >= 0 ? 'm-green' : 'm-red'}">$${fmt(d.net_cashflow)}</div><div class="m-stat-label">Net Cashflow</div></div>
                 <div class="m-stat"><div class="m-stat-value m-orange">$${fmt(d.total_debt_remaining)}</div><div class="m-stat-label">Debt Remaining</div></div>
-                <div class="m-stat"><div class="m-stat-value m-red">$${fmt(d.monthly_debt_payments)}</div><div class="m-stat-label">Monthly Payments</div></div>
+                <div class="m-stat"><div class="m-stat-value m-red">$${fmt(d.monthly_debt_payments)}</div><div class="m-stat-label">Monthly Debt</div></div>
+                <div class="m-stat"><div class="m-stat-value m-orange">$${fmt(d.total_subscriptions_monthly)}</div><div class="m-stat-label">Monthly Subs</div></div>
                 <div class="m-stat"><div class="m-stat-value m-lime">$${fmt(d.total_invested)}</div><div class="m-stat-label">Invested</div></div>
                 <div class="m-stat"><div class="m-stat-value m-green">$${fmt(d.total_investment_value)}</div><div class="m-stat-label">Portfolio Value</div></div>
                 <div class="m-stat"><div class="m-stat-value ${d.investment_roi_percent >= 0 ? 'm-green' : 'm-red'}">${d.investment_roi_percent}%</div><div class="m-stat-label">ROI</div></div>
@@ -365,7 +446,7 @@
                 const color = d.remaining_amount > d.total_amount * 0.5 ? 'var(--accent-red)' : 'var(--accent-orange)';
                 const cur = d.currency || 'CLP';
                 return `<div class="fin-card">
-                    <div class="fin-top"><span class="fin-name">${escHtml(d.creditor)}</span><span class="fin-amount" style="color:var(--accent-red)">${formatCurrency(d.remaining_amount, cur)}</span></div>
+                    <div class="fin-top"><span class="fin-name">${escHtml(d.creditor)}</span><span class="fin-amount" style="color:var(--accent-red)">${formatCurrency(d.remaining_amount, cur)}${cur === 'UF' ? '<span style="font-size:11px;color:var(--text-3);margin-left:6px">~' + formatCurrency(Math.round(d.remaining_amount * 38800), 'CLP') + '</span>' : ''}</span></div>
                     ${d.description ? '<div style="font-size:11px;color:var(--text-2);margin-top:2px">' + escHtml(d.description) + '</div>' : ''}
                     <div style="display:flex;gap:var(--sp-4);margin-top:var(--sp-2);font-family:var(--font-mono);font-size:11px">
                         <div><div style="color:var(--text-3);font-size:9px;letter-spacing:0.08em">TOTAL</div><div style="color:var(--text-1)">${formatCurrency(d.total_amount, cur)}</div></div>
@@ -442,6 +523,70 @@
             if (!confirm('Delete this debt?')) return;
             await fetch(`/api/finance/debts/${id}`, { method: 'DELETE' });
             loadDebts(); loadOverview();
+        }
+
+        // --- Subscriptions ---
+
+        async function loadSubscriptions() {
+            const res = await fetch('/api/finance/subscriptions');
+            const subs = await res.json();
+            const el = document.getElementById('subscriptionList');
+            if (!subs.length) { el.innerHTML = '<div class="m-empty">No subscriptions tracked.</div>'; return; }
+            el.innerHTML = subs.map(s => {
+                const cur = s.currency || 'CLP';
+                const cycleLabel = s.billing_cycle === 'yearly' ? '/yr' : s.billing_cycle === 'weekly' ? '/wk' : '/mo';
+                const nextDate = s.next_billing_date ? new Date(s.next_billing_date).toLocaleDateString('en', {day:'numeric', month:'short', year:'numeric'}) : null;
+                const catBadge = s.category ? `<span style="font-family:var(--font-mono);font-size:10px;color:var(--accent-teal);background:rgba(0,200,200,0.08);padding:1px 6px;border-radius:4px">${escHtml(s.category)}</span>` : '';
+                return `<div class="fin-card">
+                    <div class="fin-top"><span class="fin-name">${escHtml(s.name)}</span><span class="fin-amount" style="color:var(--accent-orange)">${formatCurrency(s.amount, cur)}${cycleLabel}</span></div>
+                    ${s.description ? '<div style="font-size:11px;color:var(--text-2);margin-top:2px">' + escHtml(s.description) + '</div>' : ''}
+                    <div class="fin-meta" style="margin-top:var(--sp-1)">${catBadge} ${nextDate ? '· Next: <span style="color:var(--accent-cyan)">'+nextDate+'</span>' : ''} · ${s.billing_cycle} · ${cur}</div>
+                    <div class="fin-actions"><button class="m-btn m-btn-sm m-btn-danger" onclick="deleteSubscription('${s.id}')">Delete</button></div>
+                </div>`;
+            }).join('');
+        }
+
+        function showAddSubscription() {
+            document.getElementById('modalContent').innerHTML = `
+                <h2>Add Subscription</h2>
+                <label>Name</label><input class="m-input" id="sName" placeholder="Netflix, Spotify, etc.">
+                <label>Description</label><input class="m-input" id="sDesc" placeholder="Optional details">
+                <label>Amount</label><input class="m-input" id="sAmount" type="number" step="0.01">
+                <label>Currency</label>
+                <select class="m-input" id="sCurrency" style="font-size:12px">
+                    <option value="CLP">CLP</option><option value="EUR">EUR</option><option value="USD">USD</option>
+                </select>
+                <label>Billing Cycle</label>
+                <select class="m-input" id="sCycle" style="font-size:12px">
+                    <option value="monthly">Monthly</option><option value="yearly">Yearly</option><option value="weekly">Weekly</option>
+                </select>
+                <label>Next Billing Date</label><input class="m-input" id="sNextDate" type="date">
+                <label>Category</label><input class="m-input" id="sCategory" placeholder="entertainment, productivity, cloud, etc.">
+                <div class="m-btn-row"><button class="m-btn" onclick="closeModal()">Cancel</button><button class="m-btn m-btn-primary" onclick="saveSubscription()">Save</button></div>
+            `;
+            document.getElementById('modal').classList.add('active');
+        }
+
+        async function saveSubscription() {
+            await fetch('/api/finance/subscriptions', {
+                method: 'POST', headers: {'Content-Type':'application/json'},
+                body: JSON.stringify({
+                    name: document.getElementById('sName').value,
+                    description: document.getElementById('sDesc').value || null,
+                    amount: parseFloat(document.getElementById('sAmount').value) || 0,
+                    currency: document.getElementById('sCurrency').value || 'CLP',
+                    billing_cycle: document.getElementById('sCycle').value || 'monthly',
+                    next_billing_date: document.getElementById('sNextDate').value || null,
+                    category: document.getElementById('sCategory').value || null,
+                }),
+            });
+            closeModal(); loadSubscriptions(); loadOverview();
+        }
+
+        async function deleteSubscription(id) {
+            if (!confirm('Delete this subscription?')) return;
+            await fetch(`/api/finance/subscriptions/${id}`, { method: 'DELETE' });
+            loadSubscriptions(); loadOverview();
         }
 
         // --- Investments ---
@@ -993,8 +1138,9 @@
             const res = await fetch(url);
             const txs = await res.json();
 
+            const _excludedExpCats = new Set(['transfer_out', 'debt_payment', 'subscriptions', 'housing']);
             const incomes = txs.filter(t => t.direction === 'credit');
-            const expenses = txs.filter(t => t.direction === 'debit');
+            const expenses = txs.filter(t => t.direction === 'debit' && !_excludedExpCats.has(t.category));
 
             renderCategoryGroup('incomeCatList', 'incomesTotal', incomes, 'var(--accent-green)', '+');
             renderCategoryGroup('expenseCatList', 'expensesTotal', expenses, 'var(--accent-red)', '-');
@@ -1106,13 +1252,17 @@
         }
 
         // --- Init ---
-        loadReminders();
-        loadOverview();
-        loadDebts();
-        loadInvestments();
-        loadBankAccounts();
-        // Categories must load before pending txs so the per-card select has options.
-        loadCategories().then(() => loadPendingTxs());
+        loadFinanceFlag().then(enabled => {
+            if (!enabled) return; // skip data fetches when module is off
+            loadReminders();
+            loadOverview();
+            loadDebts();
+            loadSubscriptions();
+            loadInvestments();
+            loadBankAccounts();
+            // Categories must load before pending txs so the per-card select has options.
+            loadCategories().then(() => loadPendingTxs());
+        });
     </script>
 </body>
 </html>

@@ -46,3 +46,7 @@ htmlcov/
 
 # ruff
 .ruff_cache/
+
+# Local tooling metadata
+.atl/
+mis_ideas.txt

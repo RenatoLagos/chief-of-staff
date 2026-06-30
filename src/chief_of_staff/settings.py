@@ -39,8 +39,8 @@ class Settings(BaseSettings):
     # Audio
     audio_storage_path: Path = Path("./data/audio")
 
-    # Transcription (faster-whisper)
-    whisper_model: str = "base"
+    # Transcription (faster-whisper) — fallback if Groq unavailable
+    whisper_model: str = "medium"
     whisper_device: str = "cpu"
     whisper_compute_type: str = "int8"
 

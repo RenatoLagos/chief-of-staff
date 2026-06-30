@@ -642,6 +642,99 @@ async def upload_audio(request: Request, file: UploadFile, conversation_id: str 
     return resp
 
 
+@router.post("/api/capture")
+async def quick_capture(request: Request, file: UploadFile) -> dict:
+    """Hands-free quick capture: audio in -> transcribe -> classify -> auto-save.
+
+    Bound to a global keyboard shortcut on the laptop. Reuses the exact same
+    transcribe + unified-classify + memory-store pipeline as the chat flow, but
+    saves immediately instead of returning a draft for confirmation.
+    """
+    app = request.app
+    session_factory = app.state.session_factory
+    audio_store = app.state.audio_store
+    transcriber = app.state.transcriber
+    unified_chat = app.state.unified_chat
+    embeddings = app.state.embeddings
+
+    audio_bytes = await file.read()
+    if not audio_bytes:
+        return {"saved": False, "error": "Empty audio"}
+
+    extension = ".webm"
+    if file.filename and "." in file.filename:
+        extension = f".{file.filename.rsplit('.', 1)[-1]}"
+
+    # Ingest (stores audio + event + message rows)
+    uow = SQLAlchemyUnitOfWork(session_factory)
+    ingest = IngestService(uow=uow, audio_store=audio_store)
+    event = await ingest.ingest_voice(
+        source="capture",
+        source_message_id=f"capture-{datetime.now(UTC).timestamp()}",
+        audio_data=audio_bytes,
+        channel=Channel.API,
+        raw_payload={"source": "capture", "audio_size": len(audio_bytes)},
+        extension=extension,
+    )
+
+    # Transcribe
+    audio_path = await audio_store.get_path(event.id, extension)
+    if not audio_path or not audio_path.exists():
+        return {"saved": False, "error": "Audio file not found"}
+
+    try:
+        result = await transcriber.transcribe(audio_path)
+        user_text = (result.text or "").strip()
+    except Exception:
+        logger.exception("capture_transcription_failed")
+        return {"saved": False, "error": "Transcription failed"}
+
+    if not user_text:
+        return {"saved": False, "error": "Empty transcript"}
+
+    async with SQLAlchemyUnitOfWork(session_factory) as uow_t:
+        await uow_t.messages.update_transcript(event.id, user_text, result.language)
+        await uow_t.commit()
+
+    # Classify + extract title/description (single LLM call) — the "intelligent" part
+    classified = await unified_chat.classify_and_respond(user_text, history=_http_history)
+    intent = classified.intent
+
+    # Quick capture always SAVES. If the classifier didn't pick a STORE action
+    # (e.g. it read the note as a question), force it into an idea so nothing is lost.
+    if intent.action != Action.STORE:
+        from dataclasses import replace as dc_replace
+        forced_category = Category.IDEA if intent.category == Category.UNCATEGORIZED else intent.category
+        intent = dc_replace(intent, action=Action.STORE, category=forced_category)
+
+    memory_uow = SQLAlchemyUnitOfWork(session_factory)
+    mem_svc = MemoryService(uow=memory_uow, embeddings=embeddings)
+    note = await mem_svc.store(text=user_text, intent=intent, source_message_id=event.id)
+
+    specialist_uow = SQLAlchemyUnitOfWork(session_factory)
+    specialist = SpecialistService(uow=specialist_uow)
+    await specialist.process(note, intent)
+
+    async with SQLAlchemyUnitOfWork(session_factory) as uow_s:
+        await uow_s.events.update_status(event.id, EventStatus.PROCESSED)
+        await uow_s.commit()
+
+    logger.info(
+        "quick_capture_saved",
+        note_id=str(note.id),
+        category=intent.category.value,
+        title=note.title[:80],
+    )
+
+    return {
+        "saved": True,
+        "note_id": str(note.id),
+        "category": intent.category.value,
+        "title": note.title,
+        "transcript": user_text,
+    }
+
+
 @router.post("/api/image")
 async def upload_image(request: Request, file: UploadFile, conversation_id: str | None = None) -> dict:
     """HTTP endpoint for uploading images — analyzed by GPT-5.4 vision."""

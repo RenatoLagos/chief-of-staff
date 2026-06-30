@@ -18,6 +18,7 @@ from chief_of_staff.infra.database.orm import (
     IncomeRow,
     InvestmentRow,
     NoteRow,
+    SubscriptionRow,
 )
 from chief_of_staff.infra.database.repositories.unit_of_work import SQLAlchemyUnitOfWork
 
@@ -75,6 +76,29 @@ class InvestmentOut(BaseModel):
     created_at: datetime
 
 
+class SubscriptionIn(BaseModel):
+    name: str
+    description: str | None = None
+    amount: float
+    currency: str = "CLP"
+    billing_cycle: str = "monthly"
+    next_billing_date: str | None = None
+    category: str | None = None
+
+
+class SubscriptionOut(BaseModel):
+    id: UUID
+    name: str
+    description: str | None
+    amount: float
+    currency: str
+    billing_cycle: str
+    next_billing_date: datetime | None
+    category: str | None
+    status: str
+    created_at: datetime
+
+
 class BudgetTargetIn(BaseModel):
     category: str
     monthly_limit: float
@@ -97,6 +121,7 @@ class FinancialOverview(BaseModel):
     total_debt: float
     total_debt_remaining: float
     monthly_debt_payments: float
+    total_subscriptions_monthly: float
     total_invested: float
     total_investment_value: float
     investment_roi_percent: float
@@ -104,9 +129,9 @@ class FinancialOverview(BaseModel):
     budgets: dict[str, float]  # category → monthly_limit
 
 
-# Categories excluded from cashflow — they represent internal movements
-# (user → user), not real economic inflow/outflow.
-_TRANSFER_EXPENSE_CATS = {"transfer_out"}
+# Categories excluded from expense totals — tracked in their own modules
+# or represent internal movements (user → user).
+_EXCLUDED_EXPENSE_CATS = {"transfer_out", "debt_payment", "subscriptions", "housing"}
 _TRANSFER_INCOME_CATS = {"transfer_in"}
 
 
@@ -183,6 +208,86 @@ async def delete_debt(request: Request, debt_id: UUID) -> dict:
     async with uow:
         await uow._session.execute(
             update(DebtRow).where(DebtRow.id == debt_id).values(status="deleted")
+        )
+        await uow.commit()
+    return {"status": "deleted"}
+
+
+# --- Subscriptions CRUD ---
+
+@router.get("/subscriptions", response_model=list[SubscriptionOut])
+async def list_subscriptions(request: Request, status: str = "active") -> list[SubscriptionOut]:
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    async with uow:
+        rows = (await uow._session.execute(
+            select(SubscriptionRow).where(SubscriptionRow.status == status).order_by(SubscriptionRow.created_at.desc())
+        )).scalars().all()
+    return [
+        SubscriptionOut(
+            id=r.id, name=r.name, description=r.description, amount=float(r.amount),
+            currency=r.currency, billing_cycle=r.billing_cycle,
+            next_billing_date=r.next_billing_date, category=r.category,
+            status=r.status, created_at=r.created_at,
+        )
+        for r in rows
+    ]
+
+
+@router.post("/subscriptions", response_model=SubscriptionOut)
+async def create_subscription(request: Request, sub: SubscriptionIn) -> SubscriptionOut:
+    sub_id = new_id()
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    next_date = None
+    if sub.next_billing_date:
+        try:
+            next_date = datetime.fromisoformat(sub.next_billing_date).replace(tzinfo=UTC)
+        except (ValueError, TypeError):
+            pass
+    async with uow:
+        row = SubscriptionRow(
+            id=sub_id, name=sub.name, description=sub.description,
+            amount=Decimal(str(sub.amount)), currency=sub.currency,
+            billing_cycle=sub.billing_cycle, next_billing_date=next_date,
+            category=sub.category,
+        )
+        uow._session.add(row)
+        await uow.commit()
+    return SubscriptionOut(
+        id=sub_id, name=sub.name, description=sub.description,
+        amount=sub.amount, currency=sub.currency, billing_cycle=sub.billing_cycle,
+        next_billing_date=next_date, category=sub.category,
+        status="active", created_at=datetime.now(UTC),
+    )
+
+
+@router.patch("/subscriptions/{sub_id}")
+async def update_subscription(request: Request, sub_id: UUID, sub: SubscriptionIn) -> dict:
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    next_date = None
+    if sub.next_billing_date:
+        try:
+            next_date = datetime.fromisoformat(sub.next_billing_date).replace(tzinfo=UTC)
+        except (ValueError, TypeError):
+            pass
+    async with uow:
+        await uow._session.execute(
+            update(SubscriptionRow).where(SubscriptionRow.id == sub_id).values(
+                name=sub.name, description=sub.description,
+                amount=Decimal(str(sub.amount)), currency=sub.currency,
+                billing_cycle=sub.billing_cycle, next_billing_date=next_date,
+                category=sub.category,
+            )
+        )
+        await uow.commit()
+    return {"status": "updated"}
+
+
+@router.delete("/subscriptions/{sub_id}")
+async def delete_subscription(request: Request, sub_id: UUID) -> dict:
+    uow = SQLAlchemyUnitOfWork(request.app.state.session_factory)
+    async with uow:
+        await uow._session.execute(
+            update(SubscriptionRow).where(SubscriptionRow.id == sub_id).values(status="deleted")
         )
         await uow.commit()
     return {"status": "deleted"}
@@ -547,7 +652,7 @@ async def financial_overview(
             incomes_by_category = {r[0]: float(r[1]) for r in inc_cat_rows}
 
         total_expenses = sum(
-            v for k, v in expenses_by_category.items() if k not in _TRANSFER_EXPENSE_CATS
+            v for k, v in expenses_by_category.items() if k not in _EXCLUDED_EXPENSE_CATS
         )
         total_incomes = sum(
             v for k, v in incomes_by_category.items() if k not in _TRANSFER_INCOME_CATS
@@ -562,6 +667,17 @@ async def financial_overview(
         total_debt = sum(float(d.total_amount) for d in debt_rows)
         total_remaining = sum(float(d.remaining_amount) for d in debt_rows)
         monthly_payments = sum(float(d.monthly_payment or 0) for d in debt_rows)
+
+        # Subscriptions (normalize to monthly)
+        sub_rows = (await uow._session.execute(
+            select(SubscriptionRow).where(SubscriptionRow.status == "active")
+        )).scalars().all()
+        total_subs_monthly = sum(
+            float(s.amount) / 12 if s.billing_cycle == "yearly"
+            else float(s.amount) * 4.33 if s.billing_cycle == "weekly"
+            else float(s.amount)
+            for s in sub_rows
+        )
 
         # Investments
         inv_rows = (await uow._session.execute(
@@ -586,6 +702,7 @@ async def financial_overview(
         total_debt=total_debt,
         total_debt_remaining=total_remaining,
         monthly_debt_payments=monthly_payments,
+        total_subscriptions_monthly=round(total_subs_monthly, 2),
         total_invested=total_invested,
         total_investment_value=total_value,
         investment_roi_percent=roi,

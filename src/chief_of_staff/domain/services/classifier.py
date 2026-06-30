@@ -49,6 +49,7 @@ RULES:
 - Parse relative dates (tomorrow, Friday, next week) into actual YYYY-MM-DD dates.
 - For expenses, always try to extract the numeric amount.
 - Messages in any language should be classified the same way.
+- **For category="idea": ALWAYS produce title AND description in ENGLISH, even if the user wrote in Spanish or another language. Translate the concept faithfully — do not literal-translate, capture the intent and express it in clear, natural English.**
 
 Respond ONLY with valid JSON:
 {{"action": "...", "category": "...", "confidence": 0.0, "reasoning": "...", "extracted": {{...}}}}

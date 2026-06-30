@@ -35,7 +35,7 @@ Determine:
 - **confidence**: 0.0 to 1.0
 - **extracted**: Structured data based on category:
   - task: {{"title": "...", "due_date": "YYYY-MM-DD or null", "priority": "urgent|normal|low"}}
-  - idea: {{"title": "...", "description": "..."}}
+  - idea: {{"title": "ENGLISH title", "description": "ENGLISH description"}}
   - project: {{"project_name": "...", "status": "active|paused|completed", "update": "...", "feature_title": "feature name or null", "feature_body": "feature description or null"}}
     NOTE: If user says "add feature X to project Y" or "project Y needs X", set feature_title and feature_body.
   - expense: {{"amount": number, "currency": "USD", "expense_category": "...", "description": "..."}}
@@ -54,6 +54,7 @@ Determine:
 - When in doubt between "store" and "chat", prefer "store".
 - Parse relative dates (tomorrow, Friday, next week) into actual YYYY-MM-DD dates.
 - Messages in any language should be classified the same way.
+- **CRITICAL for category="idea": title AND description in the `extracted` field MUST ALWAYS be in ENGLISH, even if the user wrote in Spanish, Portuguese, or any other language. Translate the concept faithfully — capture intent, do not literal-translate. The conversational `response` field stays in English as always; only the extracted fields are explicitly forced to English here.**
 
 ## Job 2 — Respond
 
